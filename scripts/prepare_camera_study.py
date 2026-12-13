@@ -41,7 +41,7 @@ def package_frame(frame, sweep):
     corners = None
     if truck:
         half = np.array([truck[c+"_m"] for c in ("length", "width", "height")]) / 2
-        corners = transform(ego_to_view @ pose(truck), np.array(list(product((-1,1), repeat=3))) * half).round(4).tolist()
+        corners = transform(ego_to_view @ pose(truck), np.array(list(product((-1,1), repeat=3))) * half).tolist()
     table = feather.read_table(ROOT/f"{sweep}.feather")
     xyz = transform(ego_to_view, np.column_stack([table[c].to_numpy() for c in "xyz"]))
     keep = (np.linalg.norm(xyz, axis=1) < 135) & (xyz[:, 2] > -65)
@@ -68,7 +68,7 @@ def package_frame(frame, sweep):
     return dict(frame=str(frame), sweep=str(sweep), count=len(xyz), intrinsics=k,
                 cameraToEgo=pose(sensor).tolist(), framePose=poses[frame].tolist(),
                 sweepPose=poses[sweep].tolist(), track=TRUCK if truck else None,
-                crossing=outline.round(4).tolist(), lanes=lanes, truck=corners,
+                crossing=outline.tolist(), lanes=lanes, truck=corners,
                 step=(ego_to_view[:3,:3] @ [0,-3,0]).tolist(),
                 photo=base64.b64encode(photo.read_bytes()).decode(),
                 points=base64.b64encode(packed.tobytes()).decode())
@@ -104,7 +104,10 @@ def prepare(model):
     web = OUT.parent
     html = (web / "index.html").read_text()
     html = html.replace('<link rel="stylesheet" href="style.css">', '<style>' + (web / "style.css").read_text() + '</style>')
-    script = "window.recording=" + payload + ";\n" + (web / "viewer.js").read_text()
+    viewer = (web / "viewer.js").read_text()
+    geometry = (web / "visibility.mjs").read_text()
+    script = "window.recording=" + payload + ";\n" + viewer.replace(
+        'import {sightlines} from "./visibility.mjs";', geometry)
     html = html.replace('<script type="module" src="viewer.js"></script>', '<script type="module">' + script + '</script>')
     temporary = OUT/"RoadLens.tmp"
     temporary.write_text(html)

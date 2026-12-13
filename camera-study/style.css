@@ -167,3 +167,16 @@ button:disabled { opacity:.5 }
 }
 #speed { font:inherit;color:inherit;background:#091725;border:1px solid #aec8da55;padding:5px;cursor:pointer }
 #play { min-width:3em }
+
+#origin { position:absolute;transform:translate(-50%,14px);color:#a4f4ff;white-space:nowrap }
+#origin,.exterior #landmark { font:11px Menlo,monospace;text-shadow:0 1px 5px #00101b;text-transform:uppercase }
+.exterior #landmark { transform:translate(-50%,-30px) }
+.exterior .story { top:12%;max-width:36ch }
+.exterior h1 { font-size:clamp(32px,4.3vw,72px);white-space:nowrap;margin:7px 0 }
+#orbit:not([hidden]) { display:flex;align-items:center;gap:16px;font-size:14px }
+#angle { accent-color:#97ebf9;width:min(26vw,300px) }
+#trace { color:#ffcf91 }
+@media(max-width:600px){
+  .exterior #caption { font-size:13px;max-width:36ch }
+  #origin,.exterior #landmark { font-size:9px }
+}

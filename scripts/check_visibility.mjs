@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import {classify} from "../camera-study/visibility.mjs";
+const k={fx_px:100,fy_px:100,cx_px:50,cy_px:50,width_px:100,height_px:100};
+const wall=Array.from({length:8},(_,i)=>[i&4?1:-1,i&2?1:-1,i&1?6:5]);
+const test=(p,box=wall)=>classify(p,box,k);
+assert.deepEqual(test([0,0,10]),{state:"blocked",near:.5,far:.6});
+assert.equal(test([0,0,4]).state,"miss");
+assert.equal(test([2,0,10]).state,"unknown");
+assert.equal(test([2.01,0,10]).state,"miss");
+assert.equal(test([1.99,0,10]).state,"blocked");
+assert.equal(test([0,0,10],null).state,"unknown");
+assert.equal(test([0,0,-1]).state,"outside");
+assert.equal(test([6,0,10]).state,"outside");
+assert.equal(test([0,0,10],wall.map(([x,y,z])=>[x,y+3,z])).state,"miss");
+console.log("Sightline fixtures passed");

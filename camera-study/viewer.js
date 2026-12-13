@@ -1,10 +1,11 @@
+import {sightlines} from "./visibility.mjs";
 const $ = selector => document.querySelector(selector);
 const canvas = $("canvas"), slider = $("#position");
 let plate = $("#plate");
 const stages = [
   ["Mapped street · LiDAR", "The crossing", "Can the vehicle see past the truck?"],
   ["Recorded photograph", "At street level", "Find the crossing beyond the white truck."],
-  ["Measured geometry · inspection view", "Three metres right", "Look back at the truck’s edge. The sensor stayed behind."],
+  ["Blindspot · truck box estimate", "Past the truck", "The camera stayed behind."],
 ];
 const mix = (a, b, t) => a + (b - a) * t;
 const clamp = n => Math.max(0, Math.min(1, n));
@@ -88,7 +89,30 @@ function makeRenderer(gl, scene, cloud, p) {
   const edges=floats(corners.flatMap((v,i)=>[1,2,4].filter(bit=>i<(i^bit)).flatMap(bit=>[v,corners[i^bit]])));
   const faces=floats(!scene.truck?[]:[[0,1,3,2],[4,6,7,5],[0,4,5,1],[2,3,7,6],[0,2,6,4],[1,5,7,3]]
     .flatMap(([a,b,c,d])=>[a,b,c,a,c,d].map(i=>corners[i])));
-  const sensorMark=floats([[-.35,0,0],[.35,0,0],[0,-.35,0],[0,.35,0],[0,0,0],[0,0,1.5]]);
+  const origin=[0,0,0];
+  const samples=sightlines(scene);
+  const blocked=samples.filter(s=>s.state==="blocked");
+  const example=blocked[Math.floor(blocked.length/2)];
+  const patches=floats(blocked.flatMap(({point:[x,y,z]})=>{
+    const a=[x-.10,y,z-.16],b=[x+.10,y,z-.16],c=[x+.10,y,z+.16],d=[x-.10,y,z+.16];
+    return [a,b,c,a,c,d];
+  }));
+  const pointAt=t=>example.point.map(n=>n*t);
+  // Crossed ribbons remain readable from both overhead and oblique angles.
+  function ribbon(start,end,width){
+    return [[width,0,0],[0,width,0]].flatMap(axis=>{
+      const side=(t,sign)=>pointAt(t).map((n,i)=>n+sign*axis[i]);
+      const a=side(start,-1), b=side(start,1), c=side(end,1), d=side(end,-1);
+      return [a,b,c,a,c,d];
+    });
+  }
+  const beam=floats(example?ribbon(0,example.near,.095):[]);
+  const halo=floats(example?ribbon(0,example.near,.38):[]);
+  const shadow=floats(example?Array.from({length:14},(_,i)=>
+    ribbon(mix(example.far,1,i/14),mix(example.far,1,(i+.6)/14),.11)).flat():[]);
+  const fan=floats(blocked.length?[origin,blocked[0].point,blocked.at(-1).point]:[]);
+  const sensorMark=floats([.8,1.1].flatMap(radius=>segments(Array.from({length:49},(_,i)=>
+    [radius*Math.cos(i*Math.PI/24),0,radius*Math.sin(i*Math.PI/24)]))));
   const anchor=scene.crossing.reduce((a,v)=>a.map((n,i)=>n+v[i]/4),[0,0,0]);
   const k=scene.intrinsics;
   gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND);
@@ -117,19 +141,42 @@ function makeRenderer(gl, scene, cloud, p) {
     target[1] += .23*(1-smooth(pos));
     target[0] += (w>700 ? .44 : .26)*(1-smooth(pos));
     // Hold the landmark in frame while allowing a wider field of view high above the street.
-    const approach=smooth(pos), outside=smooth(pos-1);
-    const eye=pos<=1?lerp([-34,-36,-4],[0,0,0],approach):lerp([0,0,0],scene.step,outside);
-    const look=unit(subtract(anchor,eye));
-    const forward=unit(lerp(look,[0,0,1],approach));
+    const approach=smooth(pos);
+    // Ease through the original side-step and rise to frame both ray endpoints.
+    const lift=smooth((pos-1.18)/.82);
+    const portrait=w<h;
+    const theta=(portrait?18:62)*Math.PI/180+Number($("#angle").value)*Math.PI/180;
+    const pivot=anchor.map(n=>n*.5);
+    const orbit=[pivot[0]+52*Math.sin(theta),-41,pivot[2]-52*Math.cos(theta)];
+    const eye=pos<=1?lerp([-34,-36,-4],origin,approach):
+      lerp(lerp(origin,scene.step,smooth((pos-1)/.32)),orbit,lift);
+    const aim=lerp(anchor,pivot,lift);
+    target[0]=mix(target[0],portrait?0:.12,lift);
+    target[1]=mix(target[1],portrait?.04:.12,lift);
+    const look=unit(subtract(aim,eye));
+    const forward=unit(lerp(look,[0,0,1],approach*(1-lift)));
     const right=unit(cross([0,1,0],forward)),down=cross(forward,right);
     const basis=right.flatMap((n,i)=>[n,down[i],forward[i]]);
-    const rel=subtract(anchor,eye), z=dot(forward,rel);
+    const rel=subtract(aim,eye), z=dot(forward,rel);
     const zoom=mix(.54,1,approach);
-    const f=focal.map(n=>n*zoom);
+    const lens=Math.min(w*.78,h*1.05);
+    // Keep the camera marker above the transport even at the closest orbit.
+    const toCamera=subtract(origin,orbit), orbitForward=unit(subtract(pivot,orbit));
+    const orbitDown=cross(orbitForward,unit(cross([0,1,0],orbitForward)));
+    const slope=dot(orbitDown,toCamera)/dot(orbitForward,toCamera);
+    const clearance=Math.max(h*.10,$("footer").offsetTop-h*(portrait?.48:.44)-42);
+    const fit=slope>0?Math.min(lens,clearance/slope):lens;
+    const f=focal.map((n,i)=>mix(n*zoom,i?-2*fit/h:2*fit/w,lift));
+    function pin(el,point){
+      const r=subtract(point,eye), depth=dot(forward,r);
+      const x=offset[0]+f[0]*dot(right,r)/depth;
+      const y=offset[1]+f[1]*dot(down,r)/depth;
+      el.style.left=(1+x)*50+"%";el.style.top=(1-y)*50+"%";
+    }
     const offset=[target[0]-f[0]*dot(right,rel)/z,target[1]-f[1]*dot(down,rel)/z];
     gl.uniformMatrix3fv(uniform.basis,false,basis); gl.uniform3fv(uniform.eye,eye);
     gl.uniform2fv(uniform.focal,f); gl.uniform2fv(uniform.offset,offset);
-    gl.uniform1f(uniform.radius,dpr*(8.8-2.5*approach));
+    gl.uniform1f(uniform.radius,dpr*(8.8-2.5*approach+3.5*lift));
     // Fade the photograph only while exactly at its calibrated pose.
     gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     const imageAlpha=plateOpacity*(1-.78*reveal);
@@ -148,10 +195,38 @@ function makeRenderer(gl, scene, cloud, p) {
       gl.colorMask(true,true,true,true);draw(edges,gl.LINES,[1,.71,.38,.95]);
     }
     draw(crossing,gl.LINES,[.98,.84,.62,.85]);
-    if(outside>.1)draw(sensorMark,gl.LINES,[.65,.9,.9,1]);
+    const marker=$("#origin");
+    marker.hidden=lift<.92;
+    if(lift>.1){
+      const fade=smooth((lift-.1)/.9);
+      gl.disable(gl.DEPTH_TEST);
+      if(scene.truck && $("#truck").checked){
+        draw(faces,gl.TRIANGLES,[1,.58,.17,.09*fade]);
+        draw(edges,gl.LINES,[1,.72,.4,.88*fade]);
+      }
+      draw(sensorMark,gl.LINES,[.55,.96,1,fade]);
+      draw(fan,gl.TRIANGLES,[.36,.85,1,.14*fade]);
+      draw(patches,gl.TRIANGLES,[1,.59,.21,.94*fade]);
+      if($("#trace").getAttribute("aria-pressed")==="true"){
+        draw(halo,gl.TRIANGLES,[.25,.84,1,.22*fade]);
+        draw(beam,gl.TRIANGLES,[.67,1,1,fade]);
+        draw(shadow,gl.TRIANGLES,[1,.75,.38,fade]);
+      }
+      gl.enable(gl.DEPTH_TEST);
+      pin(marker,origin);
+    }
+    if(position===2){
+      const tracing=$("#trace").getAttribute("aria-pressed")==="true";
+      $("#trace").disabled=!example;
+      $("#caption").textContent=!scene.truck?"No truck annotation here. Visibility is unknown.":
+        tracing && example?"The solid line hits the truck box. The dashed line continues behind it.":
+        blocked.length+" of "+samples.length+" crossing samples fall behind the truck box. The rest are unverified.";
+      $("#orbit").dataset.blocked=blocked.length;
+      $("#orbit").dataset.unknown=samples.filter(s=>s.state==="unknown").length;
+    }
     const label=$("#landmark");label.hidden=false;
     label.classList.toggle("on-photo",imageAlpha>.35);
-    label.style.left=(target[0]+1)*50+"%";label.style.top=(1-target[1])*50+"%";
+    pin(label,anchor);
   };
 }
 
@@ -161,6 +236,8 @@ let lastUi;
 function display(value) {
   position=Math.max(0,Math.min(2,value));slider.value=position;
   plateOpacity=smooth(1-Math.abs(position-1)/.10);
+  $("#orbit").hidden=position!==2;
+  $("main").classList.toggle("exterior",position===2);
   const path=position<.90?position/.90:position>1.10?1+(position-1.10)/.90:1;
 
   const stage=position<.60?0:position<1.35?1:2;
@@ -189,7 +266,7 @@ function travel(to) {
   if(!ready)return;
   pause();stop();
   if(reduced.matches||position===to){display(to);$("#status").textContent=stages[to][1];return;}
-  motion={from:position,to,start:performance.now(),duration:2400*Math.abs(to-position)};
+  motion={from:position,to,start:performance.now(),duration:(to===2||position===2?3400:2400)*Math.abs(to-position)};
   function frame(now){
     const elapsed=clamp((now-motion.start)/motion.duration);
     const value=elapsed===1 ? motion.to : mix(motion.from,motion.to,elapsed);
@@ -203,6 +280,15 @@ $("#go").onclick=()=>motion?stop():travel(position<1?1:position<2?2:1);
 $("#skip").onclick=()=>{if(motion){const {to}=motion;stop();display(to);$("#status").textContent=stages[to][1];}};
 document.querySelectorAll("[data-position]").forEach(b=>b.onclick=()=>travel(+b.dataset.position));
 slider.oninput=()=>{if(ready){pause();const value=Number(slider.value);stop();display(value);}};
+$("#angle").oninput=()=>display(position);
+$("#trace").onclick=()=>{
+  pause();
+  const b=$("#trace");
+  const active=b.getAttribute("aria-pressed")!=="true";
+  b.setAttribute("aria-pressed",String(active));
+  b.textContent=active?"Hide ray":"Trace one ray";
+  display(position);
+};
 $("#truck").oninput=()=>display(position);
 window.addEventListener("resize",()=>{if(ready)display(position);});
 

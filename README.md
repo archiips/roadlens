@@ -26,3 +26,7 @@ python3 scripts/check_replay.py
 ```
 
 The last check requires Python Playwright and installed Chrome. The package and screenshots stay local. Rebuild the single HTML file after editing viewer sources. See [Perception](docs/phases/03-perception.md) for limits on interpreting the replay.
+
+## Inspect the blind spot
+
+Select **Step outside** and **Trace one ray**. Orbit while the recording is paused to see how the truck cuts the line from the original front camera to the crossing. The amber samples show a geometric estimate based on the annotated truck box. Other samples remain unverified. See [Blindspot](docs/phases/04-blindspot.md) for assumptions and checks.

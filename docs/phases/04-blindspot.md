@@ -15,3 +15,19 @@ Use the verified Perception package, a selected sensor with known pose and a val
 Deliver the exterior interaction, source labels and geometry fixtures. Exit when a visitor can point out both the original sensor and the region the van hides. If the evidence cannot distinguish hidden from unmeasured, display unknown.
 
 [Main delivery plan](../PLAN.md) · [Product direction](../PRODUCT.md)
+
+## First exterior pass
+
+Open the local package, choose Vehicle and then Step outside. The visitor moves right and rises to an oblique view. Orbit adjusts the angle by up to 22° either way. The cyan rings locate the recorded front camera. Select Trace one ray to pause playback. The solid segment ends at the annotated truck box. Dashes start at the far face and continue to an orange sample on the crossing. The translucent triangle is a guide between two rays, not a sensor footprint. Return to vehicle restores the recorded perspective at the same timestamp.
+
+The visibility function receives only the original camera-space geometry and intrinsics. It tests finite segments to the same 17 × 33 crossing grid as the [scene study](../scene-studies/01-work-zone.md). A sample must intersect the box inset by 1 mm to count as blocked. Rays that only intersect the expanded box are uncertain. This numerical tolerance does not estimate the annotation error. A miss does not establish a clear view. Outside-image targets and missing annotations cannot establish visibility. Areas between samples are untested.
+
+| Recording frame (zero based) | Inset box | Original box | Expanded box |
+|---|---:|---:|---:|
+| 0 | 387 | 387 | 387 |
+| 16 | 323 | 324 | 325 |
+| 24 | 266 | 267 | 269 |
+
+These counts use the original Python segment test with 2 mm subtracted from or added to each full box dimension. Run `node scripts/check_visibility.mjs` for synthetic fixtures and `python3 scripts/check_exterior.py` for the offline Chrome journey and orbit invariance. The exterior uses a single sweep per pose. Sparse surfaces and missing back faces remain unresolved. A fresh visitor still needs to identify the sensor and shaded crossing region.
+
+Run `python3 scripts/check_sightlines.py` after export to compare all 14,025 browser classifications to the independent ego-frame test. Keep box corners and crossing vertices at full precision. Rounding to four decimal places moved a borderline sample on the last frame across the tolerance threshold.

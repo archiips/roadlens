@@ -1,0 +1,39 @@
+"""Check that orbit changes the visitor view only, including portrait crops."""
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(channel="chrome", headless=False)
+    page = browser.new_page(viewport={"width":1440,"height":900})
+    errors = []
+    page.on("pageerror",lambda e:errors.append(str(e)))
+    page.goto(Path("camera-study/scene/RoadLens.html").resolve().as_uri())
+    page.wait_for_selector("#go:enabled",timeout=15000)
+    page.click("#go")
+    page.wait_for_selector("#layers:visible")
+    page.click("#go")
+    page.wait_for_selector("#orbit:visible")
+    print(page.inner_text("#caption"),flush=True)
+    page.click("#trace")
+    for w,h in [(1440,900),(390,844)]:
+        page.set_viewport_size({"width":w,"height":h})
+        for angle in ["-22","22","0"]:
+            page.fill("#angle",angle)
+            page.wait_for_timeout(200)
+            assert page.input_value("#time")=="16"
+            assert page.get_attribute("#orbit","data-blocked")=="323"
+            assert page.get_attribute("#orbit","data-unknown")=="2"
+            for selector in ["#origin","#landmark"]:
+                rect=page.locator(selector).bounding_box()
+                print(w,angle,selector,int(rect["x"]),int(rect["y"]),flush=True)
+                assert 0<=rect["x"]<=w-rect["width"] and 0<=rect["y"]<=h-rect["height"]
+            assert page.locator("#origin").bounding_box()["y"]+16 < page.locator("footer").bounding_box()["y"]
+            page.screenshot(path=f"data/orbit-{w}-{angle}.jpg")
+    for frame,count in [(0,387),(24,266),(16,323)]:
+        page.fill("#time",str(frame))
+        assert page.get_attribute("#orbit","data-blocked")==str(count)
+    page.emulate_media(reduced_motion="reduce")
+    page.click("#go")
+    assert page.input_value("#position")=="1" and page.is_hidden("#origin")
+    assert not errors, errors
+    browser.close()
