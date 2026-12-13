@@ -54,7 +54,12 @@ def export(frames,start):
         forecast["view"] = transform(view,np.array(forecast["samples"])).tolist()
         for row in observed:
             row["view"] = transform(view,np.array(row["city"])).tolist()
-            row["returns"] = actors[int(row["timestamp"])]["num_interior_pts"]
+            t_obs = int(row["timestamp"])
+            annotation = actors[t_obs]
+            row["returns"] = annotation["num_interior_pts"]
+            size = np.array([annotation[k+"_m"] for k in ("length","width","height")])
+            row["box"] = transform(view @ poses[t_obs] @ pose(annotation),
+                                   np.array(list(product((-1,1),repeat=3)))*size/2).tolist()
         history = [dict(seconds=(t-cutoff)/NS,point=transform(view,track[t]).tolist())
                    for t in sorted(track) if cutoff-6.01*NS<=t<=cutoff]
         if len(history)!=61 or max(np.diff([r["seconds"] for r in history]))>.11:

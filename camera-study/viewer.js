@@ -2,6 +2,8 @@ import {sightlines} from "./visibility.mjs";
 const $ = selector => document.querySelector(selector);
 const canvas = $("canvas"), slider = $("#position");
 let comparing=false, guess="", revealed=false, savedFrame, firstPlay=true;
+let lead=null;
+const scenario=()=>$("#case").value==="junction"?window.recording.futures.junction:window.recording.futures;
 let plate = $("#plate");
 const stages = [
   ["Mapped street · LiDAR", "The crossing", "Can the vehicle see past the truck?"],
@@ -190,14 +192,27 @@ function makeRenderer(gl, scene, cloud, p, context) {
       lerp(lerp(origin,scene.step,smooth((pos-1)/.32)),orbit,lift);
     const aim=lerp(anchor,pivot,lift);
     if(comparing){
-      const path=window.recording.futures.forecast.view;
+      const path=scenario().forecast.view;
       const center=lerp(path[0],path.at(-1),.5);
       aim.splice(0,3,...center);
-      eye.splice(0,3,...subtract(center,[23,24,portrait?28:8]));
+      if($("#case").value==="junction"){
+        center[2]-=3;
+        aim.splice(0,3,...center);
+        eye.splice(0,3,...subtract(center,[1,20,14]));
+      }else eye.splice(0,3,...subtract(center,[23,24,portrait?28:8]));
     }
     target[0]=mix(target[0],portrait?0:.12,lift);
     target[1]=mix(target[1],portrait?.04:.12,lift);
-    if(comparing){target[0]=0;target[1]=-.06;}
+    if(comparing){
+      target[0]=portrait?0:.08;
+      target[1]=!portrait && $("#case").value==="junction"?.08:-.06;
+    }
+    if(lead!==null){
+      const progress=reduced.matches?.5:smooth((lead+6)/6);
+      aim.splice(0,3,-8,0,60);
+      eye.splice(0,3,-46+30*progress,-48+13*progress,26-14*progress);
+      target[0]=portrait?0:.17;target[1]=-.03;
+    }
     const look=unit(subtract(aim,eye));
     const forward=unit(lerp(look,[0,0,1],approach*(1-lift)));
     const right=unit(cross([0,1,0],forward)),down=cross(forward,right);
@@ -214,8 +229,12 @@ function makeRenderer(gl, scene, cloud, p, context) {
     const clearance=Math.max(h*.10,h*(portrait?.52:.56)-Math.min(218,h*.33));
     const fit=slope>0?Math.min(lens,clearance/slope):lens;
     const f=focal.map((n,i)=>mix(n*zoom,i?-2*fit/h:2*fit/w,lift));
+    if(lead!==null){
+      const focus=Math.min(w*.83,h*.90);
+      f[0]=2*focus/w;f[1]=-2*focus/h;
+    }
     if(comparing){
-      const focus=Math.min(w*1.1,h*1.22);
+      const focus=Math.min(w*1.1,h*($("#case").value==="junction"?.80:1.22));
       f[0]=2*focus/w; f[1]=-2*focus/h;
     }
     function project(point){
@@ -242,20 +261,21 @@ function makeRenderer(gl, scene, cloud, p, context) {
     gl.uniform1f(uniform.curtain, mix(8.5, 1+7.5*reveal, plateOpacity));
     gl.depthMask(false);
     gl.uniform1f(uniform.lift,lift);
-    const enhanced=lift>0 && $("#context").checked;
-    if(enhanced)draw(pavement,gl.TRIANGLES,[.14,.29,.35,.5*lift]);
+    const scenery=lead!==null?1:lift;
+    const enhanced=scenery>0 && (lead!==null || $("#context").checked);
+    if(comparing || enhanced)draw(pavement,gl.TRIANGLES,[.14,.29,.35,.5*(comparing?1:scenery)]);
     if(world>.001) draw(lanes,gl.LINES,[.38,.70,.84,.39*world]);
     if(enhanced){
       gl.uniform1i(uniform.scenery,1);
       gl.uniformMatrix4fv(uniform.contextToView,false,scene.contextToView);
-      draw(context.mesh,gl.POINTS,[1,1,1,.88*lift],true);
+      draw(context.mesh,gl.POINTS,[1,1,1,.88*scenery],true);
       gl.uniform1i(uniform.scenery,0);
     }
     gl.depthMask(true);
     const strength=Math.max(world,plateOpacity*smooth(reveal*4)*Math.min(1,density*1.65));
-    if(strength>.001) draw(points,gl.POINTS,[1,1,1,strength],true);
+    if(lead===null && strength>.001) draw(points,gl.POINTS,[1,1,1,strength],true);
 
-    if(!comparing && scene.truck && $("#truck").checked){
+    if(lead===null && !comparing && scene.truck && $("#truck").checked){
       gl.colorMask(false,false,false,false); gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1,1);draw(faces,gl.TRIANGLES,[0,0,0,1]);gl.disable(gl.POLYGON_OFFSET_FILL);
       gl.colorMask(true,true,true,true);draw(edges,gl.LINES,[1,.71,.38,.95]);
@@ -293,13 +313,13 @@ function makeRenderer(gl, scene, cloud, p, context) {
       const tracing=$("#trace").getAttribute("aria-pressed")==="true";
       $("#trace").disabled=!example;
       $("#target").setAttribute("aria-pressed",String(tracing));
-      $("#target").textContent=tracing?"Hidden crossing samples":"Crossing · trace ray";
+      $("#target").textContent=tracing?"Potential blind spot":"Check visibility";
       $("#target").setAttribute("aria-label",tracing?"Hide the sightline":"Trace the sightline to the crossing");
       pin($("#target"),anchor);
       $("#note").textContent=scene.truck?"Truck box estimate · "+blocked.length+"/"+samples.length+" rays blocked":"No truck annotation";
       $("#caption").textContent=!scene.truck?"No truck annotation here. Visibility is unknown.":
-        tracing && example?"Follow the blue line from the camera to the truck. The dashes show where its view is blocked.":
-        example?"The blue ring marks the car’s camera. The truck may hide the orange part of the crossing.":"No sampled ray hits the truck box. Visibility is still unknown.";
+        tracing && example?"The blue line is the camera’s view, not a driving route. A person behind the truck could be hidden.":
+        example?"Could the camera see someone crossing? The truck may hide the orange area. No person is assumed.":"No sampled ray hits the truck box. Visibility is still unknown.";
       $("#orbit").dataset.blocked=blocked.length;
       $("#orbit").dataset.unknown=samples.filter(s=>s.state==="unknown").length;
     }
@@ -317,6 +337,7 @@ let lastUi;
 function display(value) {
   position=Math.max(0,Math.min(2,value));slider.value=position;
   plateOpacity=smooth(1-Math.abs(position-1)/.10);
+  if(lead===null)$("#truck").parentElement.hidden=false;
   if(position!==2)$("#note").textContent=position>1.18 && $("#context").checked?"13 sweeps + map":"AV2 recording";
   $("#blend").hidden=position!==1 || !laser.checked;
   $("#future").hidden=position!==0 || comparing || !!motion;
@@ -348,7 +369,7 @@ function display(value) {
 function stop() { cancelAnimationFrame(tick);motion=null;display(position); }
 function travel(to) {
   if(!ready)return;
-  pause();stop();
+  pause();endLead();stop();
   if(reduced.matches||position===to){display(to);$("#status").textContent=stages[to][1];return;}
   motion={from:position,to,start:performance.now(),duration:(to===2||position===2?3400:2400)*Math.abs(to-position)};
   function frame(now){
@@ -363,7 +384,7 @@ function travel(to) {
 $("#go").onclick=()=>motion?stop():travel(position<1?1:position<2?2:1);
 $("#skip").onclick=()=>{if(motion){const {to}=motion;stop();display(to);$("#status").textContent=stages[to][1];}};
 document.querySelectorAll("[data-position]").forEach(b=>b.onclick=()=>travel(+b.dataset.position));
-slider.oninput=()=>{if(ready){pause();const value=Number(slider.value);stop();display(value);}};
+slider.oninput=()=>{if(ready){pause();const value=Number(slider.value);endLead();stop();display(value);}};
 $("#origin").onclick=()=>travel(1);
 $("#target").onclick=()=>$("#trace").click();
 let drag=null;
@@ -387,13 +408,13 @@ $("#trace").onclick=()=>{
   const active=b.getAttribute("aria-pressed")!=="true";
 
   b.setAttribute("aria-pressed",String(active));
-  b.textContent=active?"Hide ray":"Trace one ray";
+  b.textContent=active?"Hide sightline":"Show sightline";
   display(position);
 };
 $("#truck").oninput=()=>{
   if(!$("#truck").checked && $("#trace").getAttribute("aria-pressed")==="true"){
     $("#trace").setAttribute("aria-pressed","false");
-    $("#trace").textContent="Trace one ray";
+    $("#trace").textContent="Show sightline";
   }
   display(position);
 };
@@ -474,12 +495,26 @@ function seek(i){
   time.setAttribute("aria-valuetext",$("#clock").textContent);
   display(position);
 }
+function endLead(){
+  if(lead===null)return;
+  lead=null;
+  seek(current);
+}
 function pause(){
   cancelAnimationFrame(playback);
   playback=null;
   play.textContent="Play";
 }
-time.oninput=()=>{firstPlay=false;pause();stop();seek(+time.value);};
+time.oninput=()=>{
+  firstPlay=false;pause();stop();
+  if(lead!==null){
+    lead=Number(time.value)/4-6;
+    $("#clock").textContent=lead.toFixed(1)+" s";
+    time.setAttribute("aria-valuetext",$("#clock").textContent+" relative to forecast");
+    time.style.setProperty("--played",100*Number(time.value)/24+"%");
+    display(0);
+  }else seek(+time.value);
+};
 const speed=$("#speed");
 speed.onchange=()=>{
   if(playback){pause();play.click();}
@@ -487,7 +522,25 @@ speed.onchange=()=>{
 play.onclick=()=>{
   if(playback){pause();return;}
   stop();
-  if(current===views.length-1 || (firstPlay && position===0 && current===window.recording.start))seek(0);
+  if(position===0 && (lead!==null || firstPlay || current===views.length-1)){
+    firstPlay=false;
+    if(lead===null || lead===0){seek(window.recording.start);lead=-6;}
+    const initial=lead, began=performance.now();
+    play.textContent="Pause";
+    function tour(now){
+      lead=Math.min(0,initial+Math.max(0,now-began)*Number(speed.value)/1000);
+      time.value=Math.round((lead+6)*4);
+      time.style.setProperty("--played",100*(lead+6)/6+"%");
+      $("#clock").textContent=lead.toFixed(1)+" s";
+      time.setAttribute("aria-valuetext",$("#clock").textContent+" relative to forecast");
+      display(0);
+      if(lead<0)playback=requestAnimationFrame(tour);
+      else pause();
+    }
+    playback=requestAnimationFrame(tour);
+    return;
+  }
+  if(current===views.length-1)seek(0);
   firstPlay=false;
   const rate=Number(speed.value);
   const start=performance.now(), offset=views[current].scene.ms;
@@ -510,8 +563,10 @@ function decodePoints(layer){
   return cloud;
 }
 function drawTrack(scene,project){
-  const {forecast,observed}=window.recording.futures;
+  const {forecast,observed,history}=scenario();
+  const junction=forecast.horizon===4;
   $("#ghost").setAttribute("d","");
+  $("#actualBox").setAttribute("d","");
   const line=(points)=>points.map((p,i)=>(i?"L":"M")+project(p).join(",")).join(" ");
   const dotAt=(id,p)=>{
     const [x,y]=project(p);
@@ -522,14 +577,39 @@ function drawTrack(scene,project){
   $("#outcome").setAttribute("d","");
   $("#observed").style.display="none";
   dotAt("#car",scene.approach.at(-1));
+  $("#secondCar").style.display=lead===null?"none":"";
+  $("#secondPast").setAttribute("d","");
+  if(lead!==null){
+    for(const [track,path,dot] of [[window.recording.futures,"#past","#car"],[window.recording.futures.junction,"#secondPast","#secondCar"]]){
+      const rows=track.history;
+      const i=rows.findIndex(r=>r.seconds>=lead);
+      const a=rows[Math.max(0,i-1)], b=rows[Math.max(0,i)];
+      const point=lerp(a.point,b.point,clamp((lead-a.seconds)/(b.seconds-a.seconds||1)));
+      dotAt(dot,point);
+      $(path).setAttribute("d",line([...rows.filter(r=>r.seconds<=lead && r.seconds>lead-2).map(r=>r.point),point]));
+    }
+    $("#source").textContent="AV2 tracks · fixed street context";
+    $("#note").textContent="Seconds before forecast";
+    $("#truck").parentElement.hidden=true;
+    $("#caption").textContent="Two cars approach the crossing. Watch the blue ring at the junction.";
+    return;
+  }
   if(!comparing){
+    $("#source").textContent=stages[0][0];
     $("#caption").textContent="Follow the white ring. It marks an approaching car on the recorded track.";
     return;
   }
+  const past=history.filter(r=>r.seconds>=-1.05).map(r=>r.point);
+  $("#past").setAttribute("d",line(past));
+  dotAt("#car",forecast.view[0]);
   const speedKmh=Math.hypot(...forecast.velocity.slice(0,2))*3.6;
   $("#source").textContent="Futures · AV2 track · frozen at "+(scene.ms/1000).toFixed(2)+" s";
   $("h1").textContent=guess?"Two seconds ahead":"Will it slow down?";
   $("#caption").textContent="The car is approaching at "+speedKmh.toFixed(1)+" km/h. Will it keep that speed for two seconds?";
+  if(junction){
+    $("h1").textContent=guess?"Four seconds ahead":"Which way next?";
+    $("#caption").textContent="The car is nearing the junction at "+speedKmh.toFixed(1)+" km/h. Which way will it go?";
+  }
   if(!guess)return;
   const t=Number($("#horizon").value);
   const index=Math.min(forecast.view.length-2,Math.floor(t/forecast.stepSeconds));
@@ -538,8 +618,9 @@ function drawTrack(scene,project){
   dotAt("#car",point);
   // The translucent cuboid translates with the prediction. Its yaw stays fixed.
   const box=forecast.box.map(corner=>corner.map((v,i)=>v+point[i]-forecast.view[0][i]));
-  $("#ghost").setAttribute("d",[[0,2,6,4],[1,3,7,5],[0,1,3,2],[4,5,7,6]]
-    .map(face=>line(face.map(i=>box[i]))+"Z").join(" "));
+  const silhouette=corners=>[[0,2,6,4],[1,3,7,5],[0,1,3,2],[4,5,7,6]]
+    .map(face=>line(face.map(i=>corners[i]))+"Z").join(" ");
+  $("#ghost").setAttribute("d",silhouette(box));
   $("#elapsed").textContent="+"+t.toFixed(2)+" s";
   $("#caption").textContent="Your guess · "+guess+". The dashed path holds velocity constant using one second of track history.";
   if(!revealed)return;
@@ -549,24 +630,40 @@ function drawTrack(scene,project){
     (i && r.seconds-rows[i-1].seconds<.11?"L":"M")+project(r.view).join(",")).join(" "));
   $("#observed").style.display="";
   dotAt("#observed",last.view);
+  if(junction)$("#actualBox").setAttribute("d",silhouette(last.box));
   const distance=Math.hypot(...subtract(last.city,observed[0].city).slice(0,2));
-  const summary=t===2?" Recorded vs predicted net speed · "+(distance*3.6/last.seconds).toFixed(1)+" vs "+speedKmh.toFixed(1)+" km/h.":"";
+  const summary=t===forecast.horizon && !junction?" Recorded vs predicted net speed · "+(distance*3.6/last.seconds).toFixed(1)+" vs "+speedKmh.toFixed(1)+" km/h.":"";
+  if(junction && t===4){
+    $("#caption").textContent="You chose "+guess.toLowerCase()+". The recorded car turns right. The straight forecast misses by "+last.error.toFixed(2)+" m.";
+    return;
+  }
   $("#caption").textContent="Your guess · "+guess+". Solid white is recorded. The dashed estimate is "+last.error.toFixed(2)+" m away at +"+last.seconds.toFixed(2)+" s."+summary;
 }
-let animation;
+let animation, savedLead;
 function runForecast(){
   cancelAnimationFrame(animation);
   const start=performance.now();
   function step(now){
-    const t=reduced.matches?2:Math.min(2,(now-start)/1000);
+    const limit=scenario().forecast.horizon;
+    const t=reduced.matches?limit:Math.min(limit,(now-start)/1000);
     $("#horizon").value=t;
     display(0);
-    if(t<2)animation=requestAnimationFrame(step);
+    if(t<limit)animation=requestAnimationFrame(step);
   }
   step(start);
 }
 $("#future").onclick=()=>{
-  pause();stop();savedFrame=current;
+  pause();savedLead=lead;endLead();stop();savedFrame=current;
+  chooseCase();
+};
+$("#case").onchange=chooseCase;
+function chooseCase(){
+  cancelAnimationFrame(animation);
+  const junction=$("#case").value==="junction";
+  $("#horizon").max=scenario().forecast.horizon;
+  $("#horizon").value=0;
+  const labels=junction?["Turn left","Straight","Turn right"]:["Slower","Same speed","Faster"];
+  document.querySelectorAll("#guess button").forEach((b,i)=>b.textContent=labels[i]);
   comparing=true;guess="";revealed=false;
   $("main").classList.add("comparing");
   $("#compare").hidden=false;$("#guess").hidden=false;$("#result").hidden=true;
@@ -588,6 +685,9 @@ $("#back").onclick=()=>{
   comparing=false;revealed=false;guess="";
   $("main").classList.remove("comparing");$("#compare").hidden=true;
   lastUi=null;seek(savedFrame);
+  if(savedLead!==null){
+    lead=savedLead;time.value=Math.round((lead+6)*4);time.oninput();
+  }
 };
 
 async function start(){

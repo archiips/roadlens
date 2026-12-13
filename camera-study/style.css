@@ -238,3 +238,9 @@ button:disabled { opacity:.5 }
 #density { accent-color:#8ee7ff;width:min(240px,45vw) }
 #result input { appearance:none;background:linear-gradient(#fed69a,#fed69a) center/100% 2px no-repeat;height:28px;cursor:ew-resize }
 #result input::-webkit-slider-thumb { appearance:none;width:4px;height:18px;background:#ffce8b }
+#secondCar,#secondPast { stroke:#72e2ff }
+#secondCar { fill:#102c3b;stroke-width:4 }
+#case { background:#071723;color:#ffdb9f;padding:7px;border:1px solid #b0c4cc55;font:inherit }
+#result { margin-top:8px }
+@media(max-width:600px){ #orbit:not([hidden]) { flex-wrap:wrap } }
+#actualBox { stroke:#c2faff;fill:#78dffc36;stroke-width:1.8 }

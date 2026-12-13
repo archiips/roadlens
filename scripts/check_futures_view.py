@@ -12,10 +12,25 @@ with sync_playwright() as pw:
     page.screenshot(path="data/overview5.jpg")
     page.click("#play")
     page.wait_for_function("Number(document.querySelector('#time').value)<10")
-    page.wait_for_function("document.querySelector('#time').value==='24'")
+    page.wait_for_timeout(1200)
+    page.screenshot(path="data/approach.jpg")
+    page.wait_for_function("document.querySelector('#play').textContent==='Play'")
+    assert page.input_value("#time")=="24"
+    assert page.inner_text("#clock")=="0.0 s"
     for width,height in [(1440,900),(390,844)]:
         page.set_viewport_size({"width":width,"height":height})
         page.click("#future")
+        page.select_option("#case","junction")
+        page.click("#guess button:nth-child(3)")
+        page.wait_for_function("document.querySelector('#horizon').value==='4'")
+        assert not page.get_attribute("#outcome","d")
+        page.click("#actual")
+        page.wait_for_function("document.querySelector('#horizon').value==='4'")
+        assert "9.79 m" in page.inner_text("#caption")
+        assert page.get_attribute("#actualBox","d")
+        assert float(page.get_attribute("#observed","cy")) < page.locator("footer").bounding_box()["y"]-12
+        page.screenshot(path=f"data/junction-{width}.jpg")
+        page.select_option("#case","approach")
         assert page.input_value("#time")=="16"
         assert not page.get_attribute("#outcome","d")
         page.click("#guess button:nth-child(2)")
