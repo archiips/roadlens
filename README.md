@@ -4,4 +4,4 @@ RoadLens is the repository for **Invisible Roads**, an interactive exhibition ab
 
 Start with the [product direction](docs/PRODUCT.md) and [delivery plan](docs/PLAN.md). The private reference gallery and downloaded recordings are kept locally.
 
-Phase 1 began with a [work-zone scene audition](docs/scene-studies/01-work-zone.md). The [resource register](docs/RESOURCES.md) tracks CARLA and the other candidates by the decisions they support.
+Phase 1 selected a [work-zone crossing for the camera study](docs/scene-studies/01-work-zone.md). The [resource register](docs/RESOURCES.md) tracks CARLA and the other candidates by the decisions they support.
