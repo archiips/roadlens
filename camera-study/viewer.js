@@ -24,16 +24,29 @@ function shaderProgram(gl) {
     [gl.VERTEX_SHADER,`#version 300 es
       in vec3 point, color; uniform vec3 eye; uniform mat3 basis;
       uniform vec2 focal, offset; uniform float scale, radius;
-      uniform float curtain;
+      uniform float curtain, lift;
+      uniform bool scenery;
+      uniform mat4 contextToView;
       out vec3 tint; out float exposure;
       void main() {
-        vec3 q=basis*(point*scale-eye);
+        vec3 world=point*scale;
+        if(scenery)world=(contextToView*vec4(world,1.)).xyz;
+        vec3 q=basis*(world-eye);
         gl_Position=vec4(q.xy*focal+offset*q.z, 1.0004*q.z-0.10002,q.z);
         gl_PointSize=clamp(radius*13.0/max(q.z,0.2),radius*.40,radius);
         float reflectance=dot(color,vec3(.21,.72,.07));
         float height=1.0-smoothstep(-3.,1.6,point.y*scale);
         tint=mix(vec3(.24,.57,.75),vec3(.70,.87,.98),height)*(.55+reflectance);
         tint=mix(tint,vec3(1.,.81,.51),smoothstep(.69,.91,reflectance));
+        if(scenery){
+          float wall=1.-smoothstep(-4.,1.,world.y);
+          float light=smoothstep(.04,.46,reflectance);
+          vec3 slate=mix(vec3(.10,.23,.31),vec3(.30,.54,.63),wall);
+          tint=mix(slate,vec3(1.,.74,.39),light);
+          gl_PointSize=clamp(225./max(q.z,1.),2.,5.);
+        }else{
+          tint*=1.-.28*lift;
+        }
         // Editorial near-to-far reveal. Depth is metric, timing is artistic.
         float range=length(point*scale);
         float edge=curtain-log2(1.+range);
@@ -63,9 +76,9 @@ function shaderProgram(gl) {
   return program;
 }
 
-function makeRenderer(gl, scene, cloud, p) {
+function makeRenderer(gl, scene, cloud, p, context) {
   gl.useProgram(p);
-  const uniform = Object.fromEntries(["eye","basis","focal","offset","scale","radius","ink","colored","curtain"]
+  const uniform = Object.fromEntries(["eye","basis","focal","offset","scale","radius","ink","colored","curtain","contextToView","scenery","lift"]
     .map(name=>[name,gl.getUniformLocation(p,name)]));
   const point=gl.getAttribLocation(p,"point"), color=gl.getAttribLocation(p,"color");
   function mesh(data, packed=false) {
@@ -83,6 +96,27 @@ function makeRenderer(gl, scene, cloud, p) {
   const floats=vertices=>mesh(new Float32Array(vertices.flat()));
   const segments=line=>line.slice(1).flatMap((v,i)=>[line[i],v]);
   const points=mesh(cloud,true);
+  if(!context.mesh)context.mesh=mesh(decodePoints(context),true);
+  const roads=[];
+  // Pair map boundaries by normalized arc length. This schematic fill never
+  // participates in the visibility calculation or the depth buffer.
+  function resample(edge,n){
+    const dist=[0];
+    for(let i=1;i<edge.length;i++)dist.push(dist[i-1]+Math.hypot(...subtract(edge[i],edge[i-1])));
+    let j=1;
+    return Array.from({length:n+1},(_,i)=>{
+      const t=i*dist.at(-1)/n;
+      while(j<edge.length-1 && dist[j]<t)j++;
+      return lerp(edge[j-1],edge[j],(t-dist[j-1])/(dist[j]-dist[j-1]||1));
+    });
+  }
+  for(const pair of scene.roadPairs){
+    const [left,right]=pair.map(i=>scene.lanes[i]);
+    const n=Math.max(left.length,right.length);
+    const a=resample(left,n), b=resample(right,n);
+    for(let i=1;i<=n;i++)roads.push(a[i-1],b[i-1],a[i],b[i-1],b[i],a[i]);
+  }
+  const pavement=floats(roads);
   const lanes=floats(scene.lanes.flatMap(segments));
   const crossing=floats(segments([...scene.crossing,scene.crossing[0]]));
   const corners=scene.truck ?? [];
@@ -184,7 +218,16 @@ function makeRenderer(gl, scene, cloud, p) {
     const world=1-imageAlpha;
     gl.uniform1f(uniform.curtain, mix(8.5, 1+7.5*reveal, plateOpacity));
     gl.depthMask(false);
+    gl.uniform1f(uniform.lift,lift);
+    const enhanced=lift>0 && $("#context").checked;
+    if(enhanced)draw(pavement,gl.TRIANGLES,[.14,.29,.35,.5*lift]);
     if(world>.001) draw(lanes,gl.LINES,[.38,.70,.84,.39*world]);
+    if(enhanced){
+      gl.uniform1i(uniform.scenery,1);
+      gl.uniformMatrix4fv(uniform.contextToView,false,scene.contextToView);
+      draw(context.mesh,gl.POINTS,[1,1,1,.88*lift],true);
+      gl.uniform1i(uniform.scenery,0);
+    }
     gl.depthMask(true);
     const strength=Math.max(world,plateOpacity*smooth(reveal*4));
     if(strength>.001) draw(points,gl.POINTS,[1,1,1,strength],true);
@@ -216,6 +259,8 @@ function makeRenderer(gl, scene, cloud, p) {
       pin(marker,origin);
     }
     if(position===2){
+      $("#source").textContent=enhanced?"Blindspot · 13 sweeps + map":"Blindspot · single sweep";
+
       const tracing=$("#trace").getAttribute("aria-pressed")==="true";
       $("#trace").disabled=!example;
       $("#caption").textContent=!scene.truck?"No truck annotation here. Visibility is unknown.":
@@ -280,6 +325,7 @@ $("#go").onclick=()=>motion?stop():travel(position<1?1:position<2?2:1);
 $("#skip").onclick=()=>{if(motion){const {to}=motion;stop();display(to);$("#status").textContent=stages[to][1];}};
 document.querySelectorAll("[data-position]").forEach(b=>b.onclick=()=>travel(+b.dataset.position));
 slider.oninput=()=>{if(ready){pause();const value=Number(slider.value);stop();display(value);}};
+$("#context").oninput=()=>display(position);
 $("#angle").oninput=()=>display(position);
 $("#trace").onclick=()=>{
   pause();
@@ -394,6 +440,12 @@ play.onclick=()=>{
   playback=requestAnimationFrame(advance);
 };
 
+function decodePoints(layer){
+  const bytes=atob(layer.points), cloud=new Uint8Array(bytes.length);
+  if(bytes.length!==layer.count*10)throw Error("Incomplete point sweep");
+  for(let i=0;i<bytes.length;i++)cloud[i]=bytes.charCodeAt(i);
+  return cloud;
+}
 async function start(){
   const gl=canvas.getContext("webgl2",{alpha:true,antialias:false});
   if(!gl)throw Error("This camera study requires WebGL 2.");
@@ -405,10 +457,7 @@ async function start(){
     image.id="plate";image.alt=plate.alt;
     image.src="data:image/jpeg;base64,"+scene.photo;
     await image.decode();
-    const bytes=atob(scene.points), cloud=new Uint8Array(bytes.length);
-    if(bytes.length!==scene.count*10)throw Error("Incomplete point sweep");
-    for(let i=0;i<bytes.length;i++)cloud[i]=bytes.charCodeAt(i);
-    return {scene,image,draw:makeRenderer(gl,scene,cloud,program)};
+    return {scene,image,draw:makeRenderer(gl,scene,decodePoints(scene),program,window.recording.context)};
   }));
   time.max=views.length-1;
   seek(start);

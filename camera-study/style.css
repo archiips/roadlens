@@ -180,3 +180,9 @@ button:disabled { opacity:.5 }
   .exterior #caption { font-size:13px;max-width:36ch }
   #origin,.exterior #landmark { font-size:9px }
 }
+#context { accent-color:#98ebef }
+#orbit label { cursor:pointer }
+@media(max-width:600px){
+  #orbit:not([hidden]) { font-size:12px;gap:8px;justify-content:space-between }
+  #angle { width:18vw }
+}

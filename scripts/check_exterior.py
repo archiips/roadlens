@@ -14,6 +14,11 @@ with sync_playwright() as pw:
     page.click("#go")
     page.wait_for_selector("#orbit:visible")
     print(page.inner_text("#caption"),flush=True)
+    page.uncheck("#context")
+    assert "single sweep" in page.inner_text("#source").lower()
+    assert page.get_attribute("#orbit","data-blocked")=="323"
+    page.check("#context")
+    assert "13 sweeps" in page.inner_text("#source").lower()
     page.click("#trace")
     for w,h in [(1440,900),(390,844)]:
         page.set_viewport_size({"width":w,"height":h})

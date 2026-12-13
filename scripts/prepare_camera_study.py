@@ -11,6 +11,7 @@ import numpy as np
 import pyarrow.feather as feather
 from PIL import Image
 
+from exterior_context import assemble
 from study_crossing import CAM, CROSSING, PAIRS, ROOT, TRUCK, pose, read, transform
 
 OUT = Path(__file__).resolve().parents[1] / "camera-study/scene"
@@ -30,12 +31,16 @@ def package_frame(frame, sweep):
 
     crossing = next(r for r in model["pedestrian_crossings"].values() if r["id"] == CROSSING)
     outline = vertices(crossing["edge1"] + crossing["edge2"][::-1])
-    lanes = []
+    lanes, pairs = [], []
     for lane in model["lane_segments"].values():
+        pair = []
         for side in ("left_lane_boundary", "right_lane_boundary"):
             line = vertices(lane[side])
             if np.min(np.linalg.norm(line, axis=1)) < 100:
                 lanes.append(line.round(3).tolist())
+                pair.append(len(lanes)-1)
+        if len(pair)==2:
+            pairs.append(pair)
     truck = next((r for r in read("annotations.feather")
                   if r["timestamp_ns"] == sweep and r["track_uuid"] == TRUCK), None)
     corners = None
@@ -68,7 +73,7 @@ def package_frame(frame, sweep):
     return dict(frame=str(frame), sweep=str(sweep), count=len(xyz), intrinsics=k,
                 cameraToEgo=pose(sensor).tolist(), framePose=poses[frame].tolist(),
                 sweepPose=poses[sweep].tolist(), track=TRUCK if truck else None,
-                crossing=outline.tolist(), lanes=lanes, truck=corners,
+                crossing=outline.tolist(), lanes=lanes, roadPairs=pairs, truck=corners,
                 step=(ego_to_view[:3,:3] @ [0,-3,0]).tolist(),
                 photo=base64.b64encode(photo.read_bytes()).decode(),
                 points=base64.b64encode(packed.tobytes()).decode())
@@ -100,6 +105,8 @@ def prepare(model):
     package = dict(version=1, camera=CAM, frames=frames, start=times.index(PAIRS[1][0]),
                    detector=dict(name="NanoDet 2022nov", sha256=digest,
                                  byFrame=dict(zip(map(str,times), predictions))))
+    package["context"] = assemble(frames,package["start"])
+    print(package["context"]["count"], "context points")
     payload = json.dumps(package, separators=(",",":"), allow_nan=False)
     web = OUT.parent
     html = (web / "index.html").read_text()
