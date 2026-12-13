@@ -2,7 +2,7 @@ import {sightlines} from "./visibility.mjs";
 const $ = selector => document.querySelector(selector);
 const canvas = $("canvas"), slider = $("#position");
 let comparing=false, guess="", revealed=false, savedFrame;
-let lead=null;
+let lead=null, openingSeconds;
 const scenario=()=>$("#case").value==="junction"?window.recording.futures.junction:window.recording.futures;
 let plate = $("#plate");
 const stages = [
@@ -208,10 +208,10 @@ function makeRenderer(gl, scene, cloud, p, context) {
       target[1]=!portrait && $("#case").value==="junction"?.08:-.06;
     }
     if(lead!==null){
-      const progress=reduced.matches?.5:smooth((lead+6)/6);
-      aim.splice(0,3,-8,0,60);
-      eye.splice(0,3,-46+30*progress,-48+13*progress,26-14*progress);
-      target[0]=portrait?0:.17;target[1]=-.03;
+      const progress=reduced.matches?.5:smooth(1+lead/openingSeconds);
+      aim.splice(0,3,-8,0,60-15*progress);
+      eye.splice(0,3,-46+29*progress,-48-4*progress,26-28*progress);
+      target[0]=portrait?0:.21;target[1]=portrait?-.03:.07+.16*progress;
     }
     if(flight){
       eye.splice(0,3,...flight.eye);
@@ -237,7 +237,7 @@ function makeRenderer(gl, scene, cloud, p, context) {
     const fit=slope>0?Math.min(lens,clearance/slope):lens;
     const f=focal.map((n,i)=>mix(n*zoom,i?-2*fit/h:2*fit/w,lift));
     if(lead!==null){
-      const focus=Math.min(w*.83,h*.90);
+      const focus=Math.min(w*.83,h*.80);
       f[0]=2*focus/w;f[1]=-2*focus/h;
     }
     if(comparing){
@@ -284,7 +284,7 @@ function makeRenderer(gl, scene, cloud, p, context) {
     const strength=Math.max(world,plateOpacity*smooth(reveal*4)*Math.min(1,density*1.65));
     if(lead===null && strength>.001) draw(points,gl.POINTS,[1,1,1,strength],true);
 
-    if(lead===null && !comparing && scene.truck && $("#truck").checked){
+    if(lead===null && !comparing && scene.truck && (pos!==1 || $("#truck").checked)){
       gl.colorMask(false,false,false,false); gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1,1);draw(faces,gl.TRIANGLES,[0,0,0,1]);gl.disable(gl.POLYGON_OFFSET_FILL);
       gl.colorMask(true,true,true,true);draw(edges,gl.LINES,[1,.71,.38,.95]);
@@ -327,7 +327,7 @@ function makeRenderer(gl, scene, cloud, p, context) {
       pin($("#target"),anchor);
       $("#note").textContent=scene.truck?"Truck box estimate · "+blocked.length+"/"+samples.length+" rays blocked":"No truck annotation";
       $("#caption").textContent=!scene.truck?"No truck annotation here. Visibility is unknown.":
-        tracing && example?"The blue line is the camera’s view, not a driving route. A person behind the truck could be hidden.":
+        tracing && example?"The blue sightline stops at the truck box. The dashed segment behind it shows what the camera may miss.":
         example?"Could the camera see someone crossing? The truck may hide the orange area. No person is assumed.":"No sampled ray hits the truck box. Visibility is still unknown.";
       if(flight){
         $("h1").textContent="Free camera";
@@ -340,6 +340,7 @@ function makeRenderer(gl, scene, cloud, p, context) {
     if(position===0)drawTrack(scene,project);
     const label=$("#landmark");label.hidden=comparing || !$("#target").hidden || (position===1 && laser.checked);
     label.classList.toggle("on-photo",imageAlpha>.35);
+    label.classList.toggle("opening",lead!==null);
     pin(label,anchor);
   };
 }
@@ -350,7 +351,7 @@ let lastUi;
 function display(value) {
   position=Math.max(0,Math.min(2,value));slider.value=position;
   plateOpacity=smooth(1-Math.abs(position-1)/.10);
-  if(lead===null)$("#truck").parentElement.hidden=false;
+  $("#truck").parentElement.hidden=position!==1;
   if(position!==2)$("#note").textContent=position>1.18 && $("#context").checked?"13 sweeps + map":"AV2 recording";
   $("#blend").hidden=position!==1 || !laser.checked;
   $("#future").hidden=position!==0 || comparing || !!motion;
@@ -485,13 +486,7 @@ $("#trace").onclick=()=>{
   b.textContent=active?"Hide sightline":"Show sightline";
   display(position);
 };
-$("#truck").oninput=()=>{
-  if(!$("#truck").checked && $("#trace").getAttribute("aria-pressed")==="true"){
-    $("#trace").setAttribute("aria-pressed","false");
-    $("#trace").textContent="Show sightline";
-  }
-  display(position);
-};
+$("#truck").oninput=()=>display(position);
 window.addEventListener("resize",()=>{if(ready)display(position);});
 
 const boxes=$("#boxes"), predict=$("#predict"), laser=$("#laser");
@@ -557,7 +552,7 @@ function seek(i){
   const {image,draw,scene}=views[i];
   current=i;
   $("#truck").disabled=!scene.truck;
-  $("#truckLabel").textContent=scene.truck?"AV2 truck annotation":"Truck unannotated";
+  $("#truckLabel").textContent=scene.truck?"Truck box on photo":"Truck unannotated";
   if(plate!==image){
     plate.replaceWith(image);
     plate=image;
@@ -569,9 +564,24 @@ function seek(i){
   time.setAttribute("aria-valuetext",$("#clock").textContent);
   display(position);
 }
+// Opening uses annotation seconds. Camera playback uses photographic frame indices.
+function showLead(seconds){
+  lead=seconds;
+  time.max=openingSeconds;
+  time.step=".01";
+  time.value=openingSeconds+seconds;
+  time.setAttribute("aria-label","Overview time");
+  time.style.setProperty("--played",100*(1+seconds/openingSeconds)+"%");
+  $("#clock").textContent=seconds.toFixed(2)+" s";
+  time.setAttribute("aria-valuetext",$("#clock").textContent+" relative to forecast");
+  display(0);
+}
 function endLead(){
   if(lead===null)return;
   lead=null;
+  time.max=views.length-1;
+  time.step="1";
+  time.setAttribute("aria-label","Recording frame");
   seek(current);
 }
 function pause(){
@@ -581,13 +591,8 @@ function pause(){
 }
 time.oninput=()=>{
   pause();stop();
-  if(lead!==null){
-    lead=Number(time.value)/4-6;
-    $("#clock").textContent=lead.toFixed(1)+" s";
-    time.setAttribute("aria-valuetext",$("#clock").textContent+" relative to forecast");
-    time.style.setProperty("--played",100*Number(time.value)/24+"%");
-    display(0);
-  }else seek(+time.value);
+  if(lead!==null)showLead(Number(time.value)-openingSeconds);
+  else seek(+time.value);
 };
 const speed=$("#speed");
 speed.onchange=()=>{
@@ -597,16 +602,11 @@ play.onclick=()=>{
   if(playback){pause();return;}
   stop();
   if(position===0){
-    if(lead===null || lead===0){seek(window.recording.start);lead=-6;}
+    if(lead===null || lead===0){seek(window.recording.start);showLead(-openingSeconds);}
     const initial=lead, began=performance.now();
     play.textContent="Pause";
     function tour(now){
-      lead=Math.min(0,initial+Math.max(0,now-began)*Number(speed.value)/1000);
-      time.value=Math.round((lead+6)*4);
-      time.style.setProperty("--played",100*(lead+6)/6+"%");
-      $("#clock").textContent=lead.toFixed(1)+" s";
-      time.setAttribute("aria-valuetext",$("#clock").textContent+" relative to forecast");
-      display(0);
+      showLead(Math.min(0,initial+Math.max(0,now-began)*Number(speed.value)/1000));
       if(lead<0)playback=requestAnimationFrame(tour);
       else pause();
     }
@@ -667,10 +667,10 @@ function drawTrack(scene,project){
       dotAt(dot,point);
       $(path).setAttribute("d",line([...rows.filter(r=>r.seconds<=lead && r.seconds>lead-2).map(r=>r.point),point]));
     }
-    $("#source").textContent="AV2 tracks · fixed street context";
+    $("#source").textContent="AV2 annotations · fixed street context";
     $("#note").textContent="Seconds before forecast";
-    $("#truck").parentElement.hidden=true;
-    $("#caption").textContent=lead===0?"The blue car has reached the junction. Where will it go next?":
+
+    $("#caption").textContent=lead===0?"The blue ring has reached the junction. Where will it go next?":
       "Two cars approach the crossing. Watch the blue ring at the junction.";
     return;
   }
@@ -764,9 +764,7 @@ $("#back").onclick=()=>{
   comparing=false;revealed=false;guess="";
   $("main").classList.remove("comparing");$("#compare").hidden=true;
   lastUi=null;seek(savedFrame);
-  if(savedLead!==null){
-    lead=savedLead;time.value=Math.round((lead+6)*4);time.oninput();
-  }
+  if(savedLead!==null)showLead(savedLead);
 };
 
 async function start(){
@@ -784,9 +782,8 @@ async function start(){
   }));
   time.max=views.length-1;
   seek(start);
-  lead=-6;
-  time.value=0;
-  time.oninput();
+  openingSeconds=-Number(window.recording.futures.history[0].seconds.toFixed(2));
+  showLead(-openingSeconds);
   ready=true;
   $("#future").disabled=play.disabled=time.disabled=$("#go").disabled=false;
 }

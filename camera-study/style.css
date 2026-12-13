@@ -159,7 +159,7 @@ button:disabled { opacity:.5 }
 @media(max-width:600px){
   .street #caption { max-width:26ch }
   .street h1 { font-size:32px }
-  .truck { display:flex;align-items:center;max-width:100px }
+  .truck:not([hidden]) { display:flex;align-items:center;max-width:100px }
 }
 @media(max-height:600px){
   .street .story { top:4% }
@@ -257,3 +257,5 @@ button:disabled { opacity:.5 }
 .opening #ghost { stroke:#fff;fill:#ffffff26 }
 .opening #actualBox { stroke:#7deaff;fill:#56dbff4d }
 .opening #car,.opening #secondCar { fill:none;stroke-width:2 }
+
+#landmark.opening { transform:translate(-5px,-65px) }

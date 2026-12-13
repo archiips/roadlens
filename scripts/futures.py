@@ -61,8 +61,8 @@ def export(frames,start):
             row["returns"] = actors[t_obs]["num_interior_pts"]
             row["box"] = box(t_obs)
         history = [dict(seconds=(t-cutoff)/NS,box=box(t),point=transform(view,track[t]).tolist())
-                   for t in sorted(track) if cutoff-6.01*NS<=t<=cutoff]
-        if len(history)!=61 or max(np.diff([r["seconds"] for r in history]))>.11:
+                   for t in sorted(track) if cutoff-6.81*NS<=t<=cutoff]
+        if len(history)!=69 or max(np.diff([r["seconds"] for r in history]))>.11:
             raise ValueError("Incomplete overview track")
         if actor_id==ACTOR:
             for frame in frames:

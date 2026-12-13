@@ -11,9 +11,11 @@ with sync_playwright() as pw:
     page.wait_for_selector("#go:enabled",timeout=15000)
     page.click("#go")
     page.wait_for_selector("#layers:visible")
+    assert "photo" in page.inner_text("#truckLabel")
+    page.uncheck("#truck")
     page.click("#go")
     page.wait_for_selector("#orbit:visible")
-    print(page.inner_text("#caption"),flush=True)
+    assert page.is_hidden("#truck")
     page.uncheck("#context")
     assert "single sweep" in page.inner_text("#source").lower()
     assert page.get_attribute("#orbit","data-blocked")=="323"
@@ -66,5 +68,10 @@ with sync_playwright() as pw:
     page.emulate_media(reduced_motion="reduce")
     page.click("#origin")
     assert page.input_value("#position")=="1" and page.is_hidden("#origin")
+    assert not page.is_checked("#truck")
+    page.check("#truck")
+    page.uncheck("#truck")
+    page.click("#go")
+    assert page.is_visible("#hit") and "sightline" in page.inner_text("#caption")
     assert not errors, errors
     browser.close()
