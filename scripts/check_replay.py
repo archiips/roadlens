@@ -27,6 +27,13 @@ with sync_playwright() as pw:
     page.click("#play")
     page.wait_for_function("document.querySelector('#time').value==='24'",timeout=6000)
     page.check("#laser")
+    page.wait_for_function("Number(document.querySelector('#plate').style.opacity)<0.23")
+    # An empty detector response must clear all boxes on seek.
+    page.evaluate("recording.detector.byFrame[recording.frames[1].frame]=[]")
+    page.fill("#time","1")
+    assert page.locator("#boxes button").count() == 0
+    assert "No predictions" in page.inner_text("#caption")
+    page.fill("#time","24")
     page.set_viewport_size({"width":390,"height":844})
     page.emulate_media(reduced_motion="reduce")
     page.screenshot(path="data/reveal.jpg")

@@ -8,6 +8,21 @@ Phase 1 selected a [work-zone crossing for the camera study](docs/scene-studies/
 
 ## Play the camera study
 
-Use the middle calibrated pair and metadata from the [work-zone study](docs/scene-studies/01-work-zone.md). With NumPy, SciPy, PyArrow and Pillow installed, run `python3 scripts/prepare_camera_study.py`. Open `camera-study/scene/RoadLens.html` in Chrome. This offline file contains the recording and is excluded from Git. Use the three camera stops or drag the camera slider. The controls also support keyboard navigation and reduced motion.
+Open the generated `camera-study/scene/RoadLens.html` in Chrome. Enter the vehicle and turn on **NanoDet predictions**. Select a blue box to pause and inspect the model’s class and score. Try the cones near the white truck. Compare with the amber AV2 truck annotation and the mapped crossing. Reveal LiDAR, then step outside. The image and model boxes belong to the recorded camera only.
 
-The WebGL 2 study holds one instant fixed. It displays the photograph only from its recorded pose, samples colors from that image for nearby projected returns and uses intensity shading elsewhere. The crossing comes from map geometry and the truck outline from a dataset cuboid. The floating crossing label marks a map location even when the truck blocks the view. A single sweep supports sparse inspection outside the camera. A photographic splat would need additional overlapping capture and dynamic masking.
+The upper timeline scrubs 1.2 seconds of AV2 recording. Play runs at quarter speed. The lower slider moves the visitor through the street while holding time still. Playback can restart at any viewpoint. Keyboard navigation and reduced motion are supported.
+
+## Rebuild locally
+
+Start with the [work-zone metadata](docs/scene-studies/01-work-zone.md) under `data/audition`. The export requires AWS CLI, NumPy, SciPy, PyArrow, Pillow and a configured checkout of the separate edge perception engine with its CMake cache, FFmpeg, ONNX Runtime and OpenCV Zoo NanoDet 2022nov weights. This repository alone does not contain the engine or recordings.
+
+```sh
+engine="../Deadline aware edge perception engine"
+python3 scripts/fetch_interval.py
+sh scripts/build_detector.sh "$engine"
+python3 scripts/prepare_camera_study.py "$engine/.local/assets/nanodet.onnx"
+node --check camera-study/viewer.js
+python3 scripts/check_replay.py
+```
+
+The last check requires Python Playwright and installed Chrome. The package and screenshots stay local. Rebuild the single HTML file after editing viewer sources. See [Perception](docs/phases/03-perception.md) for limits on interpreting the replay.

@@ -125,7 +125,7 @@ function makeRenderer(gl, scene, cloud, p) {
     gl.uniform1f(uniform.radius,dpr*(8.8-2.5*approach));
     // Fade the photograph only while exactly at its calibrated pose.
     gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-    const imageAlpha=plateOpacity*(laser.checked ? .22 : 1);
+    const imageAlpha=plateOpacity*(1-.78*reveal);
     plate.style.opacity=imageAlpha;
     const world=1-imageAlpha;
     gl.depthMask(false);
@@ -152,8 +152,7 @@ function display(value) {
   position=Math.max(0,Math.min(2,value));slider.value=position;
   plateOpacity=smooth(1-Math.abs(position-1)/.10);
   const path=position<.90?position/.90:position>1.10?1+(position-1.10)/.90:1;
-  const inspecting=position===1 && predict.checked;
-  if(!inspecting)delete boxes.dataset.key;
+
   const stage=position<.60?0:position<1.35?1:2;
   const [source,title,caption]=stages[stage];
   const uiKey=[stage,position===0||position===1||position===2,plateOpacity>0,!!motion,position<1,position<2].join();
@@ -196,16 +195,16 @@ window.addEventListener("resize",()=>{if(ready)display(position);});
 const boxes=$("#boxes"), predict=$("#predict"), laser=$("#laser");
 const time=$("#time"), play=$("#play");
 const names={0:"Person",2:"Car",7:"Truck",9:"Traffic light",60:"Dining table"};
-let views=[], playback, current;
+let views=[], playback, current, reveal=0, revealTick;
 function overlay(scene,scale,left,top){
   $("#layers").hidden=position!==1;
   const active=position===1 && predict.checked;
   boxes.hidden=!active;
   $("#landmark").style.visibility=active?"hidden":"";
   $("main").classList.toggle("inspecting",active);
-  if(!active)return;
+  if(!active){delete boxes.dataset.key;return;}
   const results=window.recording.detector.byFrame[scene.frame];
-  const key=[scene.frame,scale,left,top].join();
+  const key=[scene.frame,scale,left,top,!!motion].join();
   if(boxes.dataset.key===key)return;
   boxes.dataset.key=key;
   boxes.replaceChildren();
@@ -231,7 +230,18 @@ function refresh(){
   display(position);
 }
 predict.oninput=refresh;
-laser.oninput=refresh;
+laser.oninput=()=>{
+  cancelAnimationFrame(revealTick);
+  const from=reveal, to=Number(laser.checked), start=performance.now();
+  function blend(now){
+    const progress=reduced.matches?1:clamp((now-start)/760);
+    reveal=mix(from,to,smooth(progress));
+    display(position);
+    if(progress<1)revealTick=requestAnimationFrame(blend);
+  }
+  refresh();
+  blend(start);
+};
 function seek(i){
   const {image,draw,scene}=views[i];
   current=i;
@@ -241,6 +251,7 @@ function seek(i){
   }
   render=draw;
   time.value=i;
+  time.style.setProperty("--played",100*scene.ms/views[views.length-1].scene.ms+"%");
   $("#clock").textContent=(scene.ms/1000).toFixed(2)+" s";
   time.setAttribute("aria-valuetext",$("#clock").textContent);
   display(position);
