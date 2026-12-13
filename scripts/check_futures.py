@@ -20,3 +20,14 @@ rows=evaluate(track,f)
 assert len(rows)==21 and max(np.diff([r["seconds"] for r in rows]))<.11
 print("speed",np.linalg.norm(f["velocity"][:2]),"duration",rows[-1]["seconds"],
       "ADE",np.mean([r["error"] for r in rows[1:]]),"FDE",rows[-1]["error"])
+
+from futures import TURN
+turn={r["timestamp_ns"]:transform(poses[r["timestamp_ns"]],pose(r)[:3,3])
+      for r in read("annotations.feather") if r["track_uuid"]==TURN}
+junction=predict(turn,cut,TURN,4)
+assert junction==predict({t:p for t,p in turn.items() if t<=cut},cut,TURN,4)
+assert junction==predict({t:p-500 if t>cut else p for t,p in turn.items()},cut,TURN,4)
+rows=evaluate(turn,junction)
+assert len(rows)==41 and max(np.diff([r["seconds"] for r in rows]))<.11
+assert junction["track"]==TURN and rows[-1]["error"]>8
+print("Junction",rows[-1]["seconds"],"ADE",np.mean([r["error"] for r in rows[1:]]),"FDE",rows[-1]["error"])
