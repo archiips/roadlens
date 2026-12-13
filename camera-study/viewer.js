@@ -213,8 +213,15 @@ function makeRenderer(gl, scene, cloud, p, context) {
       eye.splice(0,3,-46+30*progress,-48+13*progress,26-14*progress);
       target[0]=portrait?0:.17;target[1]=-.03;
     }
+    if(flight){
+      eye.splice(0,3,...flight.eye);
+      const {yaw,pitch}=flight;
+      const dir=[Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)];
+      aim.splice(0,3,...eye.map((n,i)=>n+dir[i]*30));
+    }
     const look=unit(subtract(aim,eye));
     const forward=unit(lerp(look,[0,0,1],approach*(1-lift)));
+    if(position===2 && !flight)orbitPose={eye,forward};
     const right=unit(cross([0,1,0],forward)),down=cross(forward,right);
     const basis=right.flatMap((n,i)=>[n,down[i],forward[i]]);
     const rel=subtract(aim,eye), z=dot(forward,rel);
@@ -245,6 +252,7 @@ function makeRenderer(gl, scene, cloud, p, context) {
     }
     function pin(el,point){
       const [x,y]=project(point);
+      el.style.visibility=flight && dot(forward,subtract(point,eye))<.1?"hidden":"";
       el.style.left=x+"px";el.style.top=y+"px";
     }
     const offset=[target[0]-f[0]*dot(right,rel)/z,target[1]-f[1]*dot(down,rel)/z];
@@ -320,6 +328,10 @@ function makeRenderer(gl, scene, cloud, p, context) {
       $("#caption").textContent=!scene.truck?"No truck annotation here. Visibility is unknown.":
         tracing && example?"The blue line is the camera’s view, not a driving route. A person behind the truck could be hidden.":
         example?"Could the camera see someone crossing? The truck may hide the orange area. No person is assumed.":"No sampled ray hits the truck box. Visibility is still unknown.";
+      if(flight){
+        $("h1").textContent="Free camera";
+        $("#caption").textContent="Drag to look. WASD moves, E rises and Q descends. Esc resets the view.";
+      }else $("h1").textContent=stages[2][1];
       $("#orbit").dataset.blocked=blocked.length;
       $("#orbit").dataset.unknown=samples.filter(s=>s.state==="unknown").length;
     }
@@ -369,6 +381,7 @@ function display(value) {
 function stop() { cancelAnimationFrame(tick);motion=null;display(position); }
 function travel(to) {
   if(!ready)return;
+  if(flight)resetFlight();
   pause();endLead();stop();
   if(reduced.matches||position===to){display(to);$("#status").textContent=stages[to][1];return;}
   motion={from:position,to,start:performance.now(),duration:(to===2||position===2?3400:2400)*Math.abs(to-position)};
@@ -387,16 +400,76 @@ document.querySelectorAll("[data-position]").forEach(b=>b.onclick=()=>travel(+b.
 slider.oninput=()=>{if(ready){pause();const value=Number(slider.value);endLead();stop();display(value);}};
 $("#origin").onclick=()=>travel(1);
 $("#target").onclick=()=>$("#trace").click();
+// Inspection camera only. Never move the source camera or change visibility.
+let flight=null, orbitPose, flyTick, lastMove;
+const held=new Set();
+const bounded=(v,min,max)=>Math.max(min,Math.min(max,v));
+function flyStep(now){
+  if(!flight || !held.size)return;
+  const stride=Math.min(.05,Math.max(0,(now-lastMove)/1000))*16;
+  lastMove=now;
+  const input=(a,b)=>Number(held.has(a))-Number(held.has(b));
+  const along=input("w","s"), across=input("d","a");
+  const {yaw,pitch,eye}=flight;
+  eye[0]=bounded(eye[0]+stride*(along*Math.sin(yaw)*Math.cos(pitch)+across*Math.cos(yaw)),-60,60);
+  eye[1]=bounded(eye[1]+stride*(along*Math.sin(pitch)+input("q","e")),-65,0);
+  eye[2]=bounded(eye[2]+stride*(along*Math.cos(yaw)*Math.cos(pitch)-across*Math.sin(yaw)),-30,95);
+  display(2);
+  flyTick=requestAnimationFrame(flyStep);
+}
+function hold(key){
+  if(!flight || held.has(key))return;
+  if(!held.size){
+    lastMove=performance.now();
+    cancelAnimationFrame(flyTick);
+    flyTick=requestAnimationFrame(flyStep);
+  }
+  held.add(key);
+}
+function resetFlight(){
+  held.clear();
+  cancelAnimationFrame(flyTick);
+  flight=null;
+  $("main").classList.remove("flying");
+  $("#fly").setAttribute("aria-pressed","false");
+  $("#fly").textContent="Free camera";
+}
+$("#fly").onclick=()=>{
+  pause();
+  if(flight)resetFlight();
+  else{
+    const {eye,forward}=orbitPose;
+    flight={eye:eye.slice(),yaw:Math.atan2(forward[0],forward[2]),pitch:Math.asin(forward[1])};
+    $("main").classList.add("flying");
+    $("#fly").setAttribute("aria-pressed","true");
+    $("#fly").textContent="Reset view";
+  }
+  display(2);
+};
+window.addEventListener("keydown",e=>{
+  if(!flight || e.metaKey || e.ctrlKey || e.altKey)return;
+  if(e.key==="Escape")$("#fly").click();
+  else if(/^[wasdqe]$/i.test(e.key)){e.preventDefault();hold(e.key.toLowerCase());}
+});
+window.addEventListener("keyup",e=>held.delete(e.key.toLowerCase()));
+window.addEventListener("blur",()=>held.clear());
+for(const button of document.querySelectorAll("[data-fly]")){
+  button.onpointerdown=e=>{button.setPointerCapture(e.pointerId);hold(button.dataset.fly);};
+  button.onlostpointercapture=()=>held.delete(button.dataset.fly);
+}
 let drag=null;
 canvas.onpointerdown=e=>{
   if(position!==2 || !e.isPrimary || e.button!==0)return;
   pause();
   canvas.setPointerCapture(e.pointerId);
-  drag={x:e.clientX,angle:+$("#angle").value,id:e.pointerId};
+  drag={x:e.clientX,y:e.clientY,yaw:flight?.yaw,pitch:flight?.pitch,angle:+$("#angle").value,id:e.pointerId};
 };
 canvas.onpointermove=e=>{
   if(drag?.id!==e.pointerId || position!==2)return;
-  $("#angle").value=drag.angle+60*(e.clientX-drag.x)/canvas.clientWidth;
+  if(flight){
+    flight.yaw=drag.yaw-(e.clientX-drag.x)*3/canvas.clientWidth;
+    flight.pitch=bounded(drag.pitch-(e.clientY-drag.y)*2/canvas.clientHeight,-1.48,1.48);
+  }else $("#angle").value=drag.angle+60*(e.clientX-drag.x)/canvas.clientWidth;
   display(position);
 };
 canvas.onlostpointercapture=()=>{drag=null;};

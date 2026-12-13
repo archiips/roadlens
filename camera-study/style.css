@@ -244,3 +244,13 @@ button:disabled { opacity:.5 }
 #result { margin-top:8px }
 @media(max-width:600px){ #orbit:not([hidden]) { flex-wrap:wrap } }
 #actualBox { stroke:#c2faff;fill:#78dffc36;stroke-width:1.8 }
+
+#flightPad,.flying .transport,.flying #angle,.flying label[for=angle] { display:none }
+.flying #flightPad { display:flex;gap:clamp(8px,2vw,30px);font-size:14px }
+#flightPad button { touch-action:none;user-select:none;min-width:35px }
+#flightPad button:active,#fly { color:#92e6ff }
+@media(max-width:600px){
+  .flying #flightPad { justify-content:space-between;font-size:12px }
+  #orbit:not([hidden]) { row-gap:0 }
+  #orbit button { padding:7px 0 }
+}

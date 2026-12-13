@@ -33,7 +33,11 @@
 </div>
 <button id="back">← Back to crossing</button>
 </div>
+<div id="flightPad" aria-label="Move the visitor camera">
+<button data-fly="a">Left</button><button data-fly="w">Forward</button><button data-fly="s">Back</button><button data-fly="d">Right</button><button data-fly="e">Up</button><button data-fly="q">Down</button>
+</div>
 <div id="orbit" hidden>
+<button id="fly" aria-pressed="false">Free camera</button>
 <label for="angle">Orbit</label><input id="angle" type="range" step="0.1" min="-180" max="180" value="0" aria-label="Orbit angle in degrees">
 <button id="trace" aria-pressed="false">Show sightline</button>
 <label><input type="checkbox" id="context" checked> Street context</label>

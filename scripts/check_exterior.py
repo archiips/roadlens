@@ -26,6 +26,26 @@ with sync_playwright() as pw:
     assert float(page.input_value("#angle")) > 10
     page.click("#target")
     assert page.is_visible("#hit") and page.get_attribute("#trace","aria-pressed")=="true"
+    before=page.locator("#target").bounding_box()
+    page.click("#fly")
+    page.keyboard.down("w")
+    page.wait_for_timeout(650)
+    page.keyboard.up("w")
+    page.keyboard.down("e")
+    page.wait_for_timeout(350)
+    page.keyboard.up("e")
+    after=page.locator("#target").bounding_box()
+    assert abs(before["x"]-after["x"])>5
+    assert page.get_attribute("#orbit","data-blocked")=="323"
+    page.mouse.move(700,430)
+    page.mouse.down()
+    page.mouse.move(810,470,steps=5)
+    page.mouse.up()
+    assert page.locator("#target").bounding_box()!=after
+    page.screenshot(path="data/free-camera.jpg")
+    page.keyboard.press("Escape")
+    assert page.get_attribute("#fly","aria-pressed")=="false"
+    assert abs(page.locator("#target").bounding_box()["x"]-before["x"])<1
     for w,h in [(1440,900),(390,844)]:
         page.set_viewport_size({"width":w,"height":h})
         for angle in ["-22","22","0"]:
