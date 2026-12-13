@@ -47,20 +47,20 @@ def export(frames,start):
         observed = evaluate(track,forecast)
         if abs(observed[-1]["seconds"]-horizon)>.01:
             raise ValueError("No matched endpoint")
-        actor = actors[cutoff]
-        half = np.array([actor[k+"_m"] for k in ("length","width","height")])/2
-        local = np.array(list(product((-1,1),repeat=3)))*half
-        forecast["box"] = transform(view @ poses[cutoff] @ pose(actor),local).tolist()
+        def box(t):
+            annotation = actors[t]
+            size = np.array([annotation[k+"_m"] for k in ("length","width","height")])
+            local = np.array(list(product((-1,1),repeat=3)))*size/2
+            return transform(view @ poses[t] @ pose(annotation),local).tolist()
+
+        forecast["box"] = box(cutoff)
         forecast["view"] = transform(view,np.array(forecast["samples"])).tolist()
         for row in observed:
             row["view"] = transform(view,np.array(row["city"])).tolist()
             t_obs = int(row["timestamp"])
-            annotation = actors[t_obs]
-            row["returns"] = annotation["num_interior_pts"]
-            size = np.array([annotation[k+"_m"] for k in ("length","width","height")])
-            row["box"] = transform(view @ poses[t_obs] @ pose(annotation),
-                                   np.array(list(product((-1,1),repeat=3)))*size/2).tolist()
-        history = [dict(seconds=(t-cutoff)/NS,point=transform(view,track[t]).tolist())
+            row["returns"] = actors[t_obs]["num_interior_pts"]
+            row["box"] = box(t_obs)
+        history = [dict(seconds=(t-cutoff)/NS,box=box(t),point=transform(view,track[t]).tolist())
                    for t in sorted(track) if cutoff-6.01*NS<=t<=cutoff]
         if len(history)!=61 or max(np.diff([r["seconds"] for r in history]))>.11:
             raise ValueError("Incomplete overview track")

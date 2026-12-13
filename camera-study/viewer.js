@@ -1,7 +1,7 @@
 import {sightlines} from "./visibility.mjs";
 const $ = selector => document.querySelector(selector);
 const canvas = $("canvas"), slider = $("#position");
-let comparing=false, guess="", revealed=false, savedFrame, firstPlay=true;
+let comparing=false, guess="", revealed=false, savedFrame;
 let lead=null;
 const scenario=()=>$("#case").value==="junction"?window.recording.futures.junction:window.recording.futures;
 let plate = $("#plate");
@@ -252,7 +252,8 @@ function makeRenderer(gl, scene, cloud, p, context) {
     }
     function pin(el,point){
       const [x,y]=project(point);
-      el.style.visibility=flight && dot(forward,subtract(point,eye))<.1?"hidden":"";
+      const outside=x<86 || x>w-86 || y<40 || y>h-110;
+      el.style.visibility=flight && (outside || dot(forward,subtract(point,eye))<.1)?"hidden":"";
       el.style.left=x+"px";el.style.top=y+"px";
     }
     const offset=[target[0]-f[0]*dot(right,rel)/z,target[1]-f[1]*dot(down,rel)/z];
@@ -579,7 +580,7 @@ function pause(){
   play.textContent="Play";
 }
 time.oninput=()=>{
-  firstPlay=false;pause();stop();
+  pause();stop();
   if(lead!==null){
     lead=Number(time.value)/4-6;
     $("#clock").textContent=lead.toFixed(1)+" s";
@@ -595,8 +596,7 @@ speed.onchange=()=>{
 play.onclick=()=>{
   if(playback){pause();return;}
   stop();
-  if(position===0 && (lead!==null || firstPlay || current===views.length-1)){
-    firstPlay=false;
+  if(position===0){
     if(lead===null || lead===0){seek(window.recording.start);lead=-6;}
     const initial=lead, began=performance.now();
     play.textContent="Pause";
@@ -614,7 +614,7 @@ play.onclick=()=>{
     return;
   }
   if(current===views.length-1)seek(0);
-  firstPlay=false;
+
   const rate=Number(speed.value);
   const start=performance.now(), offset=views[current].scene.ms;
   play.textContent="Pause";
@@ -641,6 +641,8 @@ function drawTrack(scene,project){
   $("#ghost").setAttribute("d","");
   $("#actualBox").setAttribute("d","");
   const line=(points)=>points.map((p,i)=>(i?"L":"M")+project(p).join(",")).join(" ");
+  const silhouette=corners=>[[0,2,6,4],[1,3,7,5],[0,1,3,2],[4,5,7,6]]
+    .map(face=>line(face.map(i=>corners[i]))+"Z").join(" ");
   const dotAt=(id,p)=>{
     const [x,y]=project(p);
     $(id).setAttribute("cx",x);$(id).setAttribute("cy",y);
@@ -650,6 +652,7 @@ function drawTrack(scene,project){
   $("#outcome").setAttribute("d","");
   $("#observed").style.display="none";
   dotAt("#car",scene.approach.at(-1));
+  $("#paths").classList.toggle("opening",lead!==null);
   $("#secondCar").style.display=lead===null?"none":"";
   $("#secondPast").setAttribute("d","");
   if(lead!==null){
@@ -657,14 +660,18 @@ function drawTrack(scene,project){
       const rows=track.history;
       const i=rows.findIndex(r=>r.seconds>=lead);
       const a=rows[Math.max(0,i-1)], b=rows[Math.max(0,i)];
-      const point=lerp(a.point,b.point,clamp((lead-a.seconds)/(b.seconds-a.seconds||1)));
+      const ratio=clamp((lead-a.seconds)/(b.seconds-a.seconds||1));
+      const point=lerp(a.point,b.point,ratio);
+      const body=a.box.map((v,j)=>lerp(v,b.box[j],ratio));
+      $(dot==="#car"?"#ghost":"#actualBox").setAttribute("d",silhouette(body));
       dotAt(dot,point);
       $(path).setAttribute("d",line([...rows.filter(r=>r.seconds<=lead && r.seconds>lead-2).map(r=>r.point),point]));
     }
     $("#source").textContent="AV2 tracks · fixed street context";
     $("#note").textContent="Seconds before forecast";
     $("#truck").parentElement.hidden=true;
-    $("#caption").textContent="Two cars approach the crossing. Watch the blue ring at the junction.";
+    $("#caption").textContent=lead===0?"The blue car has reached the junction. Where will it go next?":
+      "Two cars approach the crossing. Watch the blue ring at the junction.";
     return;
   }
   if(!comparing){
@@ -691,8 +698,7 @@ function drawTrack(scene,project){
   dotAt("#car",point);
   // The translucent cuboid translates with the prediction. Its yaw stays fixed.
   const box=forecast.box.map(corner=>corner.map((v,i)=>v+point[i]-forecast.view[0][i]));
-  const silhouette=corners=>[[0,2,6,4],[1,3,7,5],[0,1,3,2],[4,5,7,6]]
-    .map(face=>line(face.map(i=>corners[i]))+"Z").join(" ");
+
   $("#ghost").setAttribute("d",silhouette(box));
   $("#elapsed").textContent="+"+t.toFixed(2)+" s";
   $("#caption").textContent="Your guess · "+guess+". The dashed path holds velocity constant using one second of track history.";
@@ -778,6 +784,9 @@ async function start(){
   }));
   time.max=views.length-1;
   seek(start);
+  lead=-6;
+  time.value=0;
+  time.oninput();
   ready=true;
   $("#future").disabled=play.disabled=time.disabled=$("#go").disabled=false;
 }

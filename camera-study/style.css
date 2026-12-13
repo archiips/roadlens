@@ -254,3 +254,6 @@ button:disabled { opacity:.5 }
   #orbit:not([hidden]) { row-gap:0 }
   #orbit button { padding:7px 0 }
 }
+.opening #ghost { stroke:#fff;fill:#ffffff26 }
+.opening #actualBox { stroke:#7deaff;fill:#56dbff4d }
+.opening #car,.opening #secondCar { fill:none;stroke-width:2 }

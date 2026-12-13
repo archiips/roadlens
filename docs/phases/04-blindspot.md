@@ -45,3 +45,9 @@ Street context adds 342,880 points and schematic lane surfaces. The [AV2 sensor 
 Run `python3 scripts/check_context.py` for exclusion, repeated support and coordinate transforms. Run `python3 scripts/check_replay.py` for the missing-annotation fixture and `python3 scripts/check_exterior.py` for drag, labels, camera return, desktop and phone framing. Capture a private walkthrough with `python3 scripts/record_blindspot.py` using Playwright, Chrome and FFmpeg.
 
 The first request for visitor feedback was confusing. The revised shot now explicitly identifies the original camera and describes the orange region before introducing counts. No independent visitor has confirmed understanding of the revised shot yet. Keep that exit check open.
+
+## Independent camera
+
+The guided orbit now supports a full circle. **Free camera** releases the visitor from the pivot and pauses recorded time. Drag to look and hold WASD to move, E to rise or Q to descend. The on-screen buttons support touch. Escape or Reset view restores the guided orbit. The position is bounded to the local study volume. This is an inspection camera without surface collision or unseen building interiors. At sparse viewpoints the capture may have holes. Camera motion never moves the sensor used for visibility classification.
+
+The visibility question is whether a person could be obscured from the recorded camera. The line to the mapped crossing does not imply that the vehicle will travel there. The orange region does not mark a detected pedestrian.
