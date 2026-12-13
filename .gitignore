@@ -1,0 +1,11 @@
+.DS_Store
+.env
+.env.*
+*.pem
+*.key
+.aws/
+.codex/
+.local/
+data/
+invisible-roads-handoff/visual-references/
+__pycache__/
