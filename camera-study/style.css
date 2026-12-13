@@ -142,3 +142,26 @@ button:disabled { opacity:.5 }
   footer button { padding:5px 0 }
   #position { margin:0;height:16px }
 }
+
+/* Keep the vanishing point clear while reading the photographed street. */
+.street .story { top:12%;text-shadow:0 2px 7px #020812 }
+.street h1 { font-size:clamp(36px,4.4vw,76px);margin:8px 0 }
+.street #source { color:#ffe2ad }
+.street #caption { max-width:34ch }
+#boxes button[aria-pressed=true]::before {
+  content:attr(data-kind);position:absolute;left:-2px;bottom:100%;
+  background:#c6f6ff;color:#091925;font:600 13px/1.6 Menlo,monospace;
+  padding:1px 7px;white-space:nowrap;
+}
+#boxes button[aria-pressed=true] { z-index:1 }
+#truck { accent-color:#ffbd6d }
+.truck { color:#ffdbab }
+@media(max-width:600px){
+  .street #caption { max-width:26ch }
+  .street h1 { font-size:32px }
+  .truck { display:flex;align-items:center;max-width:100px }
+}
+@media(max-height:600px){
+  .street .story { top:4% }
+  .street h1 { font-size:26px }
+}

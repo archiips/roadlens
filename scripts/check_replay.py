@@ -34,8 +34,24 @@ with sync_playwright() as pw:
         }""",i)
     page.locator("#boxes button").first.click(timeout=2500)
     assert "score" in page.inner_text("#caption")
+    page.fill("#time","0")
+    page.evaluate("""()=>{
+      window.samples=[];
+      function record(t){
+        samples.push(t);
+        if(document.querySelector('#time').value!=='24')requestAnimationFrame(record);
+      }
+      requestAnimationFrame(record);
+    }""")
     page.click("#play")
     page.wait_for_function("document.querySelector('#time').value==='24'",timeout=6000)
+    print(page.evaluate("""()=>{
+      const gaps=samples.slice(1).map((t,i)=>t-samples[i]).sort((a,b)=>a-b);
+      const bytes=recording.frames.reduce((sum,f)=>sum+f.count*10+
+        f.intrinsics.width_px*f.intrinsics.height_px*4,0);
+      return {p95AnimationMs:gaps[Math.floor(gaps.length*.95)],samples:gaps.length,
+        rgbaAndPackedPointMiB:bytes/1048576};
+    }"""))
     page.check("#laser")
     page.wait_for_function("Number(document.querySelector('#plate').style.opacity)<0.23")
     # An empty detector response must clear all boxes on seek.

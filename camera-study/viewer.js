@@ -23,7 +23,8 @@ function shaderProgram(gl) {
     [gl.VERTEX_SHADER,`#version 300 es
       in vec3 point, color; uniform vec3 eye; uniform mat3 basis;
       uniform vec2 focal, offset; uniform float scale, radius;
-      out vec3 tint;
+      uniform float curtain;
+      out vec3 tint; out float exposure;
       void main() {
         vec3 q=basis*(point*scale-eye);
         gl_Position=vec4(q.xy*focal+offset*q.z, 1.0004*q.z-0.10002,q.z);
@@ -32,17 +33,23 @@ function shaderProgram(gl) {
         float height=1.0-smoothstep(-3.,1.6,point.y*scale);
         tint=mix(vec3(.24,.57,.75),vec3(.70,.87,.98),height)*(.55+reflectance);
         tint=mix(tint,vec3(1.,.81,.51),smoothstep(.69,.91,reflectance));
+        // Editorial near-to-far reveal. Depth is metric, timing is artistic.
+        float range=length(point*scale);
+        float edge=curtain-log2(1.+range);
+        exposure=smoothstep(-.42,.42,edge);
+        float rim=1.-smoothstep(.0,.45,abs(edge));
+        tint=mix(tint,vec3(.94,.83,.62),rim*.8);
         tint*=1.-smoothstep(68.,160.,q.z)*.7;
       }`],
     [gl.FRAGMENT_SHADER,`#version 300 es
-      precision highp float; in vec3 tint; uniform vec4 ink; uniform bool colored;
+      precision highp float; in vec3 tint; in float exposure; uniform vec4 ink; uniform bool colored;
       out vec4 pixel;
       void main(){
         if(!colored){pixel=ink;return;}
         vec2 delta=gl_PointCoord-.5;
         float r=dot(delta,delta);
-        if(r>.25) discard;
-        pixel=vec4(tint*(1.35-2.*r), ink.a*(1.-smoothstep(.035,.25,r)));
+        if(exposure<=0. || r>.25) discard;
+        pixel=vec4(tint*(1.35-2.*r), ink.a*exposure*(1.-smoothstep(.035,.25,r)));
       }`],
   ]) {
     const shader=gl.createShader(kind);
@@ -57,7 +64,7 @@ function shaderProgram(gl) {
 
 function makeRenderer(gl, scene, cloud, p) {
   gl.useProgram(p);
-  const uniform = Object.fromEntries(["eye","basis","focal","offset","scale","radius","ink","colored"]
+  const uniform = Object.fromEntries(["eye","basis","focal","offset","scale","radius","ink","colored","curtain"]
     .map(name=>[name,gl.getUniformLocation(p,name)]));
   const point=gl.getAttribLocation(p,"point"), color=gl.getAttribLocation(p,"color");
   function mesh(data, packed=false) {
@@ -128,11 +135,12 @@ function makeRenderer(gl, scene, cloud, p) {
     const imageAlpha=plateOpacity*(1-.78*reveal);
     plate.style.opacity=imageAlpha;
     const world=1-imageAlpha;
+    gl.uniform1f(uniform.curtain, mix(8.5, 1+7.5*reveal, plateOpacity));
     gl.depthMask(false);
     if(world>.001) draw(lanes,gl.LINES,[.38,.70,.84,.39*world]);
     gl.depthMask(true);
-    if(world>.001) draw(points,gl.POINTS,[1,1,1,world],true);
-    $("#truck").disabled=!scene.truck;
+    const strength=Math.max(world,plateOpacity*smooth(reveal*4));
+    if(strength>.001) draw(points,gl.POINTS,[1,1,1,strength],true);
 
     if(scene.truck && $("#truck").checked){
       gl.colorMask(false,false,false,false); gl.enable(gl.POLYGON_OFFSET_FILL);
@@ -169,7 +177,11 @@ function display(value) {
   $("#go").innerHTML=(motion?"Pause move":position<1?"Enter the vehicle":position<2?"Step outside":"Return to vehicle")+
     ' <span aria-hidden="true">'+(motion?"Ⅱ":"→")+"</span>";
   $("#skip").hidden=!motion;
-  if(position===1 && laser.checked)$("#source").textContent="LiDAR + recorded image";
+  if(position===1 && laser.checked){
+    $("#source").textContent="LiDAR + recorded image";
+    $("h1").textContent="Between the points";
+    $("#caption").textContent="Each point is a measured return. A gap can hide something.";
+  }
   render?.(path);
 }
 function stop() { cancelAnimationFrame(tick);motion=null;display(position); }
@@ -204,13 +216,14 @@ function overlay(scene,scale,left,top){
   boxes.hidden=!active;
   $("#landmark").style.visibility=active?"hidden":"";
   $("main").classList.toggle("inspecting",active);
+  $("main").classList.toggle("street",position===1);
   if(!active){delete boxes.dataset.key;return;}
   const results=window.recording.detector.byFrame[scene.frame];
   const key=[scene.frame,scale,left,top,!!motion].join();
   if(boxes.dataset.key===key)return;
   boxes.dataset.key=key;
   boxes.replaceChildren();
-  $("#caption").textContent=results.length?"Pick a box. Does the label match the street?":"No predictions on this frame.";
+  $("#caption").textContent=results.length?"Blue boxes are predictions. Select one to check it.":"No predictions on this frame.";
   for(const [id,score,x,y,x2,y2] of results){
     if(x2*scale+left<=0 || y2*scale+top<=0 ||
        x*scale+left>=innerWidth || y*scale+top>=canvas.clientHeight)continue;
@@ -225,6 +238,7 @@ function overlay(scene,scale,left,top){
       for(const other of boxes.children)other.setAttribute("aria-pressed",String(b===other));
       $("#caption").textContent=$("#status").textContent="NanoDet prediction · "+label;
     };
+    b.dataset.kind=names[id]??"Unknown";
     boxes.append(b);
   }
   if(results.length && !boxes.childElementCount){
@@ -239,9 +253,10 @@ function refresh(){
 predict.oninput=refresh;
 laser.oninput=()=>{
   cancelAnimationFrame(revealTick);
+  pause();
   const from=reveal, to=Number(laser.checked), start=performance.now();
   function blend(now){
-    const progress=reduced.matches?1:clamp((now-start)/760);
+    const progress=reduced.matches?1:clamp((now-start)/1550);
     reveal=mix(from,to,smooth(progress));
     display(position);
     if(progress<1)revealTick=requestAnimationFrame(blend);
@@ -252,6 +267,7 @@ laser.oninput=()=>{
 function seek(i){
   const {image,draw,scene}=views[i];
   current=i;
+  $("#truck").disabled=!scene.truck;
   $("#truckLabel").textContent=scene.truck?"AV2 truck annotation":"Truck unannotated";
   if(plate!==image){
     plate.replaceWith(image);
