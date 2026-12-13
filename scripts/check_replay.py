@@ -88,6 +88,13 @@ with sync_playwright() as pw:
     page.screenshot(path="data/reveal.jpg")
     page.click('[data-position="2"]')
     assert not page.is_visible("#boxes button")
+    page.click("#target")
+    assert page.is_visible("#hit")
+    page.fill("#time","8")
+    assert page.is_disabled("#trace") and page.is_hidden("#target") and page.is_hidden("#hit")
+    assert "unknown" in page.inner_text("#caption")
+    page.fill("#time","16")
+    assert page.is_visible("#target") and page.is_visible("#hit")
     page.click("#go")
     assert page.is_visible("#layers")
     assert not errors, errors

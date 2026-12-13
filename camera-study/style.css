@@ -186,3 +186,30 @@ button:disabled { opacity:.5 }
   #orbit:not([hidden]) { font-size:12px;gap:8px;justify-content:space-between }
   #angle { width:18vw }
 }
+
+/* The exterior is explored directly. Keep the time control and single return. */
+.exterior canvas { touch-action:none;cursor:grab }
+.exterior canvas:active { cursor:grabbing }
+.exterior .navigation,.exterior #position { display:none }
+.exterior #orbit { border-bottom:1px solid #a4ddec35 }
+.exterior .story { pointer-events:none }
+#origin,#target,#hit {
+  position:absolute;white-space:nowrap;
+  font:11px Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;
+  text-shadow:0 1px 4px #03111e,0 1px 8px #03111e;
+}
+#origin { transform:translate(-50%,3px);color:#a4f4ff }
+#target,#hit { transform:translate(-50%,-100%);color:#ffcf85 }
+#target::before,#origin::before {
+  content:"";position:absolute;inset:-10px 0;
+}
+#origin:hover,#target:hover { color:white;text-decoration:underline;text-underline-offset:4px }
+#hit { transform:translate(-50%,-52px);pointer-events:none }
+@media(max-width:600px){
+  #origin,#target,#hit { font-size:9px }
+  #hit { transform:translate(45%,-75%) }
+}
+@media(max-height:560px){
+  .exterior .story { top:3%;max-width:30ch }
+  .exterior h1 { font-size:26px }
+}

@@ -19,7 +19,13 @@ with sync_playwright() as pw:
     assert page.get_attribute("#orbit","data-blocked")=="323"
     page.check("#context")
     assert "13 sweeps" in page.inner_text("#source").lower()
-    page.click("#trace")
+    page.mouse.move(700,430)
+    page.mouse.down()
+    page.mouse.move(970,440,steps=8)
+    page.mouse.up()
+    assert float(page.input_value("#angle")) > 10
+    page.click("#target")
+    assert page.is_visible("#hit") and page.get_attribute("#trace","aria-pressed")=="true"
     for w,h in [(1440,900),(390,844)]:
         page.set_viewport_size({"width":w,"height":h})
         for angle in ["-22","22","0"]:
@@ -28,7 +34,7 @@ with sync_playwright() as pw:
             assert page.input_value("#time")=="16"
             assert page.get_attribute("#orbit","data-blocked")=="323"
             assert page.get_attribute("#orbit","data-unknown")=="2"
-            for selector in ["#origin","#landmark"]:
+            for selector in ["#origin","#target","#hit"]:
                 rect=page.locator(selector).bounding_box()
                 print(w,angle,selector,int(rect["x"]),int(rect["y"]),flush=True)
                 assert 0<=rect["x"]<=w-rect["width"] and 0<=rect["y"]<=h-rect["height"]
@@ -38,7 +44,7 @@ with sync_playwright() as pw:
         page.fill("#time",str(frame))
         assert page.get_attribute("#orbit","data-blocked")==str(count)
     page.emulate_media(reduced_motion="reduce")
-    page.click("#go")
+    page.click("#origin")
     assert page.input_value("#position")=="1" and page.is_hidden("#origin")
     assert not errors, errors
     browser.close()

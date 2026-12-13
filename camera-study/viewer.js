@@ -5,7 +5,7 @@ let plate = $("#plate");
 const stages = [
   ["Mapped street · LiDAR", "The crossing", "Can the vehicle see past the truck?"],
   ["Recorded photograph", "At street level", "Find the crossing beyond the white truck."],
-  ["Blindspot · truck box estimate", "Past the truck", "The camera stayed behind."],
+  ["Blindspot · truck box estimate", "What’s hidden?", "You moved. The vehicle’s camera stayed put."],
 ];
 const mix = (a, b, t) => a + (b - a) * t;
 const clamp = n => Math.max(0, Math.min(1, n));
@@ -147,6 +147,7 @@ function makeRenderer(gl, scene, cloud, p, context) {
   const fan=floats(blocked.length?[origin,blocked[0].point,blocked.at(-1).point]:[]);
   const sensorMark=floats([.8,1.1].flatMap(radius=>segments(Array.from({length:49},(_,i)=>
     [radius*Math.cos(i*Math.PI/24),0,radius*Math.sin(i*Math.PI/24)]))));
+  const beacon=floats([[-.63,0,-.52],[.63,0,-.52],[0,0,1.1]]);
   const anchor=scene.crossing.reduce((a,v)=>a.map((n,i)=>n+v[i]/4),[0,0,0]);
   const k=scene.intrinsics;
   gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND);
@@ -198,7 +199,9 @@ function makeRenderer(gl, scene, cloud, p, context) {
     const toCamera=subtract(origin,orbit), orbitForward=unit(subtract(pivot,orbit));
     const orbitDown=cross(orbitForward,unit(cross([0,1,0],orbitForward)));
     const slope=dot(orbitDown,toCamera)/dot(orbitForward,toCamera);
-    const clearance=Math.max(h*.10,$("footer").offsetTop-h*(portrait?.48:.44)-42);
+    // Reserve a fixed lower margin so controls appearing at arrival cannot
+    // move the shot. Keep the same composition on the reverse journey.
+    const clearance=Math.max(h*.10,h*(portrait?.52:.56)-Math.min(218,h*.33));
     const fit=slope>0?Math.min(lens,clearance/slope):lens;
     const f=focal.map((n,i)=>mix(n*zoom,i?-2*fit/h:2*fit/w,lift));
     function pin(el,point){
@@ -240,17 +243,23 @@ function makeRenderer(gl, scene, cloud, p, context) {
     draw(crossing,gl.LINES,[.98,.84,.62,.85]);
     const marker=$("#origin");
     marker.hidden=lift<.92;
+    marker.disabled=position!==2;
+    $("#hit").hidden=true;
+    $("#target").hidden=position!==2 || !example;
     if(lift>.1){
       const fade=smooth((lift-.1)/.9);
       gl.disable(gl.DEPTH_TEST);
-      if(scene.truck && $("#truck").checked){
+      if(scene.truck){
         draw(faces,gl.TRIANGLES,[1,.58,.17,.09*fade]);
         draw(edges,gl.LINES,[1,.72,.4,.88*fade]);
       }
+      draw(beacon,gl.TRIANGLES,[.41,.94,1,.85*fade]);
       draw(sensorMark,gl.LINES,[.55,.96,1,fade]);
       draw(fan,gl.TRIANGLES,[.36,.85,1,.14*fade]);
       draw(patches,gl.TRIANGLES,[1,.59,.21,.94*fade]);
-      if($("#trace").getAttribute("aria-pressed")==="true"){
+      if(example && $("#trace").getAttribute("aria-pressed")==="true"){
+        $("#hit").hidden=position!==2;
+        pin($("#hit"),corners.reduce((center,v)=>center.map((n,i)=>n+v[i]/8),[0,0,0]));
         draw(halo,gl.TRIANGLES,[.25,.84,1,.22*fade]);
         draw(beam,gl.TRIANGLES,[.67,1,1,fade]);
         draw(shadow,gl.TRIANGLES,[1,.75,.38,fade]);
@@ -263,13 +272,18 @@ function makeRenderer(gl, scene, cloud, p, context) {
 
       const tracing=$("#trace").getAttribute("aria-pressed")==="true";
       $("#trace").disabled=!example;
+      $("#target").setAttribute("aria-pressed",String(tracing));
+      $("#target").textContent=tracing?"Hidden crossing samples":"Crossing · trace ray";
+      $("#target").setAttribute("aria-label",tracing?"Hide the sightline":"Trace the sightline to the crossing");
+      pin($("#target"),anchor);
+      $("#note").textContent=scene.truck?"Truck box estimate · "+blocked.length+"/"+samples.length+" rays blocked":"No truck annotation";
       $("#caption").textContent=!scene.truck?"No truck annotation here. Visibility is unknown.":
-        tracing && example?"The solid line hits the truck box. The dashed line continues behind it.":
-        blocked.length+" of "+samples.length+" crossing samples fall behind the truck box. The rest are unverified.";
+        tracing && example?"Follow the blue line from the camera to the truck. The dashes show where its view is blocked.":
+        example?"The blue ring marks the car’s camera. The truck may hide the orange part of the crossing.":"No sampled ray hits the truck box. Visibility is still unknown.";
       $("#orbit").dataset.blocked=blocked.length;
       $("#orbit").dataset.unknown=samples.filter(s=>s.state==="unknown").length;
     }
-    const label=$("#landmark");label.hidden=false;
+    const label=$("#landmark");label.hidden=!$("#target").hidden;
     label.classList.toggle("on-photo",imageAlpha>.35);
     pin(label,anchor);
   };
@@ -281,6 +295,7 @@ let lastUi;
 function display(value) {
   position=Math.max(0,Math.min(2,value));slider.value=position;
   plateOpacity=smooth(1-Math.abs(position-1)/.10);
+  if(position!==2)$("#note").textContent=position>1.18 && $("#context").checked?"13 sweeps + map":"AV2 recording";
   $("#orbit").hidden=position!==2;
   $("main").classList.toggle("exterior",position===2);
   const path=position<.90?position/.90:position>1.10?1+(position-1.10)/.90:1;
@@ -325,17 +340,39 @@ $("#go").onclick=()=>motion?stop():travel(position<1?1:position<2?2:1);
 $("#skip").onclick=()=>{if(motion){const {to}=motion;stop();display(to);$("#status").textContent=stages[to][1];}};
 document.querySelectorAll("[data-position]").forEach(b=>b.onclick=()=>travel(+b.dataset.position));
 slider.oninput=()=>{if(ready){pause();const value=Number(slider.value);stop();display(value);}};
+$("#origin").onclick=()=>travel(1);
+$("#target").onclick=()=>$("#trace").click();
+let drag=null;
+canvas.onpointerdown=e=>{
+  if(position!==2 || !e.isPrimary || e.button!==0)return;
+  pause();
+  canvas.setPointerCapture(e.pointerId);
+  drag={x:e.clientX,angle:+$("#angle").value,id:e.pointerId};
+};
+canvas.onpointermove=e=>{
+  if(drag?.id!==e.pointerId || position!==2)return;
+  $("#angle").value=drag.angle+60*(e.clientX-drag.x)/canvas.clientWidth;
+  display(position);
+};
+canvas.onlostpointercapture=()=>{drag=null;};
 $("#context").oninput=()=>display(position);
 $("#angle").oninput=()=>display(position);
 $("#trace").onclick=()=>{
   pause();
   const b=$("#trace");
   const active=b.getAttribute("aria-pressed")!=="true";
+
   b.setAttribute("aria-pressed",String(active));
   b.textContent=active?"Hide ray":"Trace one ray";
   display(position);
 };
-$("#truck").oninput=()=>display(position);
+$("#truck").oninput=()=>{
+  if(!$("#truck").checked && $("#trace").getAttribute("aria-pressed")==="true"){
+    $("#trace").setAttribute("aria-pressed","false");
+    $("#trace").textContent="Trace one ray";
+  }
+  display(position);
+};
 window.addEventListener("resize",()=>{if(ready)display(position);});
 
 const boxes=$("#boxes"), predict=$("#predict"), laser=$("#laser");

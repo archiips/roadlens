@@ -12,10 +12,12 @@
 <header><strong>Invisible Roads</strong><span>Washington, DC</span></header>
 <section class="story"><p id="source">Camera study</p><h1>The crossing</h1><p id="caption">Loading the recorded scene…</p></section>
 <div id="landmark" hidden><i></i> Mapped crossing</div>
-<div id="origin" hidden>Front camera</div>
+<button id="origin" hidden aria-label="Return to the original front camera">Original camera</button>
+<button id="target" hidden aria-label="Trace the sightline to the crossing">Crossing · trace ray</button>
+<div id="hit" hidden>Truck</div>
 <footer>
 <div id="orbit" hidden>
-<label for="angle">Orbit</label><input id="angle" type="range" min="-22" max="22" value="0" aria-label="Orbit angle in degrees">
+<label for="angle">Orbit</label><input id="angle" type="range" step="0.1" min="-22" max="22" value="0" aria-label="Orbit angle in degrees">
 <button id="trace" aria-pressed="false">Trace one ray</button>
 <label><input type="checkbox" id="context" checked> Street context</label>
 </div>
