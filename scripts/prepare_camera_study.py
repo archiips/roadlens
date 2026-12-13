@@ -12,6 +12,7 @@ import pyarrow.feather as feather
 from PIL import Image
 
 from exterior_context import assemble
+from futures import export as export_futures
 from study_crossing import CAM, CROSSING, PAIRS, ROOT, TRUCK, pose, read, transform
 
 OUT = Path(__file__).resolve().parents[1] / "camera-study/scene"
@@ -105,6 +106,7 @@ def prepare(model):
     package = dict(version=1, camera=CAM, frames=frames, start=times.index(PAIRS[1][0]),
                    detector=dict(name="NanoDet 2022nov", sha256=digest,
                                  byFrame=dict(zip(map(str,times), predictions))))
+    package["futures"] = export_futures(frames, package["start"])
     package["context"] = assemble(frames,package["start"])
     print(package["context"]["count"], "context points")
     payload = json.dumps(package, separators=(",",":"), allow_nan=False)
