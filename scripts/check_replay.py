@@ -34,6 +34,25 @@ with sync_playwright() as pw:
         }""",i)
     page.locator("#boxes button").first.click(timeout=2500)
     assert "score" in page.inner_text("#caption")
+    assert page.input_value("#speed") == "1"
+    for rate in ("1", ".5", ".25"):
+        page.select_option("#speed",rate)
+        page.fill("#time","0")
+        page.evaluate("""()=>{
+          window.changes=[];
+          const clock=document.querySelector('#clock');
+          const observer=new MutationObserver(()=>{
+            changes.push([performance.now(),Number(document.querySelector('#time').value)]);
+            if(changes.at(-1)[1]===24)observer.disconnect();
+          });
+          observer.observe(clock,{childList:true});
+        }""")
+        page.click("#play")
+        page.wait_for_function("document.querySelector('#time').value==='24'",timeout=6500)
+        changes=page.evaluate("changes")
+        duration=changes[-1][0]-changes[0][0]
+        assert abs(duration-1150/float(rate))<350
+        print(rate,len(changes),"updates, longest gap ms",max(b[0]-a[0] for a,b in zip(changes,changes[1:])))
     page.fill("#time","0")
     page.evaluate("""()=>{
       window.samples=[];

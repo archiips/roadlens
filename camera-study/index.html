@@ -18,7 +18,10 @@
 <label><input type="checkbox" id="laser"> Reveal LiDAR</label>
 </div>
 <div class="transport">
-<button id="play" disabled>Play ¼×</button>
+<button id="play" disabled>Play</button>
+<select id="speed" aria-label="Playback speed">
+<option value="1">1×</option><option value=".5">½×</option><option value=".25">¼×</option>
+</select>
 <input id="time" type="range" aria-label="Recording frame" min="0" step="1" disabled>
 <output id="clock" for="time"></output>
 </div>

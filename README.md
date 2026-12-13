@@ -10,7 +10,7 @@ Phase 1 selected a [work-zone crossing for the camera study](docs/scene-studies/
 
 Open the generated `camera-study/scene/RoadLens.html` in Chrome. Enter the vehicle and turn on **NanoDet predictions**. Select a blue box to pause and inspect the model’s class and score. Try the cones near the white truck. Compare with the amber AV2 truck annotation and the mapped crossing. Reveal LiDAR, then step outside. The image and model boxes belong to the recorded camera only.
 
-The upper timeline scrubs 1.2 seconds of AV2 recording. Play runs at quarter speed. The lower slider moves the visitor through the street while holding time still. Playback can restart at any viewpoint. Keyboard navigation and reduced motion are supported.
+The upper timeline scrubs 1.2 seconds of AV2 recording. Play defaults to real time. Half and quarter speed hold each original frame longer for inspection. The lower slider moves the visitor through the street while holding time still. Playback can restart at any viewpoint. Keyboard navigation and reduced motion are supported.
 
 ## Rebuild locally
 

@@ -283,17 +283,22 @@ function seek(i){
 function pause(){
   cancelAnimationFrame(playback);
   playback=null;
-  play.textContent="Play ¼×";
+  play.textContent="Play";
 }
 time.oninput=()=>{pause();stop();seek(+time.value);};
+const speed=$("#speed");
+speed.onchange=()=>{
+  if(playback){pause();play.click();}
+};
 play.onclick=()=>{
   if(playback){pause();return;}
   stop();
   if(current===views.length-1)seek(0);
+  const rate=Number(speed.value);
   const start=performance.now(), offset=views[current].scene.ms;
   play.textContent="Pause";
   function advance(now){
-    const elapsed=offset+(now-start)/4;
+    const elapsed=offset+(now-start)*rate;
     let i=current;
     while(i+1<views.length && views[i+1].scene.ms<=elapsed)i++;
     if(i!==current)seek(i);

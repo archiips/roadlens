@@ -165,3 +165,5 @@ button:disabled { opacity:.5 }
   .street .story { top:4% }
   .street h1 { font-size:26px }
 }
+#speed { font:inherit;color:inherit;background:#091725;border:1px solid #aec8da55;padding:5px;cursor:pointer }
+#play { min-width:3em }

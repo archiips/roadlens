@@ -30,6 +30,7 @@ with sync_playwright() as pw:
     wait(2600)
     page.uncheck("#predict")
     page.fill("#time", "0")
+    page.select_option("#speed", ".25")
     page.click("#play")
     page.wait_for_function("document.querySelector('#time').value==='24'")
     wait(900)
