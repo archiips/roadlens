@@ -112,3 +112,29 @@ button:disabled { opacity:.5 }
   background:#09131dbb;
   z-index:-1;
 }
+
+.shade { background:linear-gradient(#020810bb,transparent 34%,transparent 57%,#020813f5 96%),
+  radial-gradient(ellipse at 65% 46%,transparent 40%,#01071059 90%),linear-gradient(125deg,#050e1db5,transparent 43%) }
+.transport,#layers:not([hidden]) { display:flex;align-items:center;gap:1rem;font-size:14px }
+#layers { padding:6px 0;text-shadow:0 1px 4px black }
+#layers label { cursor:pointer }
+#predict { accent-color:#95eaff }
+#laser,#time { accent-color:#ffce8b }
+#play { min-width:4.5em;text-align:left }
+#time { flex:1;min-width:0;cursor:ew-resize }
+#clock { font:12px Menlo,monospace }
+#boxes button { position:absolute;padding:0;border:1px solid #98edff;box-shadow:0 0 2px #06101b }
+#boxes button:is(:hover,[aria-pressed=true]) { background:#98edff33;border:2px solid white }
+.inspecting .story { top:13% }
+.inspecting h1 { display:none }
+.inspecting #caption { margin-top:10px;color:#b7f3ff;text-shadow:0 1px 5px black }
+@media(max-width:600px){
+  #layers:not([hidden]),.transport { font-size:12px;gap:8px }
+  #layers { justify-content:space-between }
+}
+@media(max-height:600px){
+  header,#note { display:none }
+  .story,.inspecting .story { top:4% }
+  footer button { padding:5px 0 }
+  #position { margin:0;height:16px }
+}

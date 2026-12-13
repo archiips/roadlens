@@ -8,17 +8,26 @@
 <body>
 <main aria-label="The work-zone crossing">
 <img id="plate" alt="A white work truck on the left side of a Washington, DC street near a crossing.">
-<canvas aria-label="Measured street geometry"></canvas><div class="shade"></div>
+<canvas aria-label="Measured street geometry"></canvas><div id="boxes"></div><div class="shade"></div>
 <header><strong>Invisible Roads</strong><span>Washington, DC</span></header>
 <section class="story"><p id="source">Camera study</p><h1>The crossing</h1><p id="caption">Loading the recorded scene…</p></section>
 <div id="landmark" hidden><i></i> Mapped crossing</div>
 <footer>
+<div id="layers" hidden>
+<label><input type="checkbox" id="predict"> NanoDet predictions</label>
+<label><input type="checkbox" id="laser"> Reveal LiDAR</label>
+</div>
+<div class="transport">
+<button id="play" disabled>Play ¼×</button>
+<input id="time" type="range" aria-label="Recording frame" min="0" step="1" disabled>
+<output id="clock" for="time"></output>
+</div>
 <div class="navigation"><nav aria-label="Camera viewpoints">
 <button data-position="0" aria-current="step">Overview</button><button data-position="1">Vehicle</button><button data-position="2">Step outside</button></nav>
-<label class="truck"><input id="truck" type="checkbox" checked> Truck outline</label></div>
+<label class="truck"><input id="truck" type="checkbox" checked> AV2 truck label</label></div>
 <label for="position" class="sr">Camera position, from overhead through the vehicle to the exterior view</label>
 <input id="position" type="range" min="0" max="2" step="0.001" value="0">
-<div class="actions"><button id="go" disabled>Enter the vehicle <span aria-hidden="true">→</span></button><button id="skip" hidden>Skip move</button><small id="note">Frozen instant · AV2</small></div>
+<div class="actions"><button id="go" disabled>Enter the vehicle <span aria-hidden="true">→</span></button><button id="skip" hidden>Skip move</button><small id="note">AV2 recording</small></div>
 </footer>
 <p id="status" role="status" class="sr"></p>
 </main><script type="module" src="viewer.js"></script></body></html>

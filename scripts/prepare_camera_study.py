@@ -1,9 +1,11 @@
-"""Package one AV2 instant for the local, static Phase 2 viewer."""
+"""Package a synchronized AV2 interval for the offline viewer."""
 from itertools import product
 from pathlib import Path
 import base64
 import json
-import shutil
+import hashlib
+import subprocess
+import sys
 
 import numpy as np
 import pyarrow.feather as feather
@@ -14,9 +16,7 @@ from study_crossing import CAM, CROSSING, PAIRS, ROOT, TRUCK, pose, read, transf
 OUT = Path(__file__).resolve().parents[1] / "camera-study/scene"
 
 
-def prepare():
-    OUT.mkdir(exist_ok=True)
-    frame, sweep = PAIRS[1]
+def package_frame(frame, sweep):
     poses = {r["timestamp_ns"]: pose(r) for r in read("city_SE3_egovehicle.feather")}
     sensor = next(r for r in read("calibration/egovehicle_SE3_sensor.feather") if r["sensor_name"] == CAM)
     camera = poses[frame] @ pose(sensor)
@@ -62,25 +62,52 @@ def prepare():
     packed = np.zeros(len(xyz), dtype=[("xyz","<i2",3),("rgb","u1",3),("pad","u1")])
     packed["xyz"] = np.rint(xyz*100)
     packed["rgb"] = rgb
-    packed.tofile(OUT/"points.bin")
-    shutil.copyfile(photo, OUT/"street.jpg")
-    scene = dict(frame=str(frame), sweep=str(sweep), count=len(xyz), intrinsics=k,
-                 crossing=outline.round(4).tolist(), lanes=lanes, truck=corners.round(4).tolist(),
-                 step=(ego_to_view[:3,:3] @ [0,-3,0]).tolist())
-    (OUT/"scene.json").write_text(json.dumps(scene,separators=(",",":")))
-    # Embed the private recording in an ignored offline copy for file:// playback.
+    return dict(frame=str(frame), sweep=str(sweep), count=len(xyz), intrinsics=k,
+                cameraToEgo=pose(sensor).tolist(), framePose=poses[frame].tolist(),
+                sweepPose=poses[sweep].tolist(), track=TRUCK,
+                crossing=outline.round(4).tolist(), lanes=lanes, truck=corners.round(4).tolist(),
+                step=(ego_to_view[:3,:3] @ [0,-3,0]).tolist(),
+                photo=base64.b64encode(photo.read_bytes()).decode(),
+                points=base64.b64encode(packed.tobytes()).decode())
+
+
+def prepare(model):
+    OUT.mkdir(exist_ok=True)
+    digest = hashlib.sha256(model.read_bytes()).hexdigest()
+    if digest != "4b82da9944b88577175ee23a459dce2e26e6e4be573def65b1055dc2d9720186":
+        raise ValueError("Expected OpenCV Zoo NanoDet November 2022")
+    times = sorted(int(f.stem) for f in ROOT.glob("3*.jpg")
+                   if PAIRS[0][0] <= int(f.stem) <= PAIRS[-1][0])
+    sweeps = [int(f.stem) for f in ROOT.glob("3*.feather")]
+    if len(times) != 25 or max(np.diff(times)) > 51_000_000:
+        raise ValueError("Run scripts/fetch_interval.py first")
+    result = subprocess.check_output([ROOT.parent/"detect_frames", model,
+                                      *(ROOT/f"{t}.jpg" for t in times)], text=True)
+    predictions = [json.loads(row) for row in result.splitlines()]
+    if len(predictions) != len(times):
+        raise ValueError("Incomplete detector output")
+    frames = []
+    for t in times:
+        sweep = min(sweeps, key=lambda ts: abs(ts-t))
+        if abs(t-sweep) > 51_000_000:
+            raise ValueError(f"Missing sweep near {t}")
+        frame = package_frame(t, sweep)
+        frame["ms"] = (t-times[0])/1e6
+        frames.append(frame)
+    package = dict(version=1, camera=CAM, frames=frames, start=times.index(PAIRS[1][0]),
+                   detector=dict(name="NanoDet 2022nov", sha256=digest,
+                                 byFrame=dict(zip(map(str,times), predictions))))
+    payload = json.dumps(package, separators=(",",":"), allow_nan=False)
     web = OUT.parent
     html = (web / "index.html").read_text()
     html = html.replace('<link rel="stylesheet" href="style.css">', '<style>' + (web / "style.css").read_text() + '</style>')
-    payload = {}
-    for name, mime in [("street.jpg", "image/jpeg"), ("scene.json", "application/json"), ("points.bin", "application/octet-stream")]:
-        encoded = base64.b64encode((OUT / name).read_bytes()).decode("ascii")
-        payload["scene/" + name] = f"data:{mime};base64,{encoded}"
-    script = "window.localAssets=" + json.dumps(payload) + ";\n" + (web / "viewer.js").read_text()
+    script = "window.recording=" + payload + ";\n" + (web / "viewer.js").read_text()
     html = html.replace('<script type="module" src="viewer.js"></script>', '<script type="module">' + script + '</script>')
-    (OUT / "RoadLens.html").write_text(html)
-    print(f"Packaged {len(xyz):,} measured returns and {len(lanes)} lane boundaries.")
+    temporary = OUT/"RoadLens.tmp"
+    temporary.write_text(html)
+    temporary.replace(OUT/"RoadLens.html")
+    print(len(frames), "frames,", sum(map(len,predictions)), "detections")
 
 
 if __name__ == "__main__":
-    prepare()
+    prepare(Path(sys.argv[1]))

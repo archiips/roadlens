@@ -1,5 +1,6 @@
 const $ = selector => document.querySelector(selector);
-const canvas = $("canvas"), plate = $("#plate"), slider = $("#position");
+const canvas = $("canvas"), slider = $("#position");
+let plate = $("#plate");
 const stages = [
   ["Mapped street · LiDAR", "The crossing", "Can the vehicle see past the truck?"],
   ["Recorded photograph", "At street level", "Find the crossing beyond the white truck."],
@@ -54,8 +55,7 @@ function shaderProgram(gl) {
   return program;
 }
 
-function makeRenderer(gl, scene, cloud) {
-  const p=shaderProgram(gl);
+function makeRenderer(gl, scene, cloud, p) {
   gl.useProgram(p);
   const uniform = Object.fromEntries(["eye","basis","focal","offset","scale","radius","ink","colored"]
     .map(name=>[name,gl.getUniformLocation(p,name)]));
@@ -104,6 +104,7 @@ function makeRenderer(gl, scene, cloud) {
     const crop = Math.max(0,k.width_px*cover-w);
     const shift = Math.min(crop/2, Math.max(0, -.21*w - (k.cx_px-k.width_px/2+k.fx_px*anchor[0]/anchor[2])*cover));
     plate.style.objectPosition = (crop ? 50-100*shift/crop : 50)+"% 50%";
+    overlay(scene, cover, shift-crop/2, (h-k.height_px*cover)/2);
     principal[0] += 2*shift/w;
     const target=principal.map((n,i)=>n+focal[i]*anchor[i]/anchor[2]);
     target[1] += .23*(1-smooth(pos));
@@ -124,7 +125,7 @@ function makeRenderer(gl, scene, cloud) {
     gl.uniform1f(uniform.radius,dpr*(8.8-2.5*approach));
     // Fade the photograph only while exactly at its calibrated pose.
     gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-    const imageAlpha=plateOpacity;
+    const imageAlpha=plateOpacity*(laser.checked ? .22 : 1);
     plate.style.opacity=imageAlpha;
     const world=1-imageAlpha;
     gl.depthMask(false);
@@ -151,11 +152,12 @@ function display(value) {
   position=Math.max(0,Math.min(2,value));slider.value=position;
   plateOpacity=smooth(1-Math.abs(position-1)/.10);
   const path=position<.90?position/.90:position>1.10?1+(position-1.10)/.90:1;
-  render?.(path);
+  const inspecting=position===1 && predict.checked;
+  if(!inspecting)delete boxes.dataset.key;
   const stage=position<.60?0:position<1.35?1:2;
   const [source,title,caption]=stages[stage];
   const uiKey=[stage,position===0||position===1||position===2,plateOpacity>0,!!motion,position<1,position<2].join();
-  if(uiKey===lastUi)return;
+  if(uiKey===lastUi){render?.(path);return;}
   lastUi=uiKey;
   $("#source").textContent=position===0||position===1||position===2?source:
     plateOpacity>0?"Camera photograph + measured geometry":"Measured geometry";
@@ -166,11 +168,13 @@ function display(value) {
   $("#go").innerHTML=(motion?"Pause move":position<1?"Enter the vehicle":position<2?"Step outside":"Return to vehicle")+
     ' <span aria-hidden="true">'+(motion?"Ⅱ":"→")+"</span>";
   $("#skip").hidden=!motion;
+  if(position===1 && laser.checked)$("#source").textContent="LiDAR + recorded image";
+  render?.(path);
 }
 function stop() { cancelAnimationFrame(tick);motion=null;display(position); }
 function travel(to) {
   if(!ready)return;
-  stop();
+  pause();stop();
   if(reduced.matches||position===to){display(to);$("#status").textContent=stages[to][1];return;}
   motion={from:position,to,start:performance.now(),duration:2400*Math.abs(to-position)};
   function frame(now){
@@ -185,21 +189,105 @@ function travel(to) {
 $("#go").onclick=()=>motion?stop():travel(position<1?1:position<2?2:1);
 $("#skip").onclick=()=>{if(motion){const {to}=motion;stop();display(to);$("#status").textContent=stages[to][1];}};
 document.querySelectorAll("[data-position]").forEach(b=>b.onclick=()=>travel(+b.dataset.position));
-slider.oninput=()=>{if(ready){const value=Number(slider.value);stop();display(value);}};
+slider.oninput=()=>{if(ready){pause();const value=Number(slider.value);stop();display(value);}};
 $("#truck").oninput=()=>display(position);
 window.addEventListener("resize",()=>{if(ready)display(position);});
-async function load(url,type){
-  const response=await fetch(window.localAssets?.[url] ?? url);
-  if(!response.ok)throw Error("Scene file unavailable");
-  return response[type]();
+
+const boxes=$("#boxes"), predict=$("#predict"), laser=$("#laser");
+const time=$("#time"), play=$("#play");
+const names={0:"Person",2:"Car",7:"Truck",9:"Traffic light",60:"Dining table"};
+let views=[], playback, current;
+function overlay(scene,scale,left,top){
+  $("#layers").hidden=position!==1;
+  const active=position===1 && predict.checked;
+  boxes.hidden=!active;
+  $("#landmark").style.visibility=active?"hidden":"";
+  $("main").classList.toggle("inspecting",active);
+  if(!active)return;
+  const results=window.recording.detector.byFrame[scene.frame];
+  const key=[scene.frame,scale,left,top].join();
+  if(boxes.dataset.key===key)return;
+  boxes.dataset.key=key;
+  boxes.replaceChildren();
+  $("#caption").textContent=results.length?"Pick a box. Does the label match the street?":"No predictions on this frame.";
+  for(const [id,score,x,y,x2,y2] of results){
+    const b=document.createElement("button");
+    const label=(names[id]??"Class "+id)+" · score "+score.toFixed(2);
+    b.setAttribute("aria-label",label);
+    b.setAttribute("aria-pressed","false");
+    Object.assign(b.style,{left:left+x*scale+"px",top:top+y*scale+"px",
+      width:(x2-x)*scale+"px",height:(y2-y)*scale+"px"});
+    b.onclick=()=>{
+      pause();
+      for(const other of boxes.children)other.setAttribute("aria-pressed",String(b===other));
+      $("#caption").textContent=$("#status").textContent="NanoDet · "+label;
+    };
+    boxes.append(b);
+  }
 }
+function refresh(){
+  lastUi=null;
+  delete boxes.dataset.key;
+  display(position);
+}
+predict.oninput=refresh;
+laser.oninput=refresh;
+function seek(i){
+  const {image,draw,scene}=views[i];
+  current=i;
+  if(plate!==image){
+    plate.replaceWith(image);
+    plate=image;
+  }
+  render=draw;
+  time.value=i;
+  $("#clock").textContent=(scene.ms/1000).toFixed(2)+" s";
+  time.setAttribute("aria-valuetext",$("#clock").textContent);
+  display(position);
+}
+function pause(){
+  cancelAnimationFrame(playback);
+  playback=null;
+  play.textContent="Play ¼×";
+}
+time.oninput=()=>{pause();stop();seek(+time.value);};
+play.onclick=()=>{
+  if(playback){pause();return;}
+  stop();
+  if(current===views.length-1)seek(0);
+  const start=performance.now(), offset=views[current].scene.ms;
+  play.textContent="Pause";
+  function advance(now){
+    const elapsed=offset+(now-start)/4;
+    let i=current;
+    while(i+1<views.length && views[i+1].scene.ms<=elapsed)i++;
+    if(i!==current)seek(i);
+    if(i===views.length-1)pause();
+    else playback=requestAnimationFrame(advance);
+  }
+  playback=requestAnimationFrame(advance);
+};
+
 async function start(){
   const gl=canvas.getContext("webgl2",{alpha:true,antialias:false});
   if(!gl)throw Error("This camera study requires WebGL 2.");
-  plate.src=window.localAssets?.["scene/street.jpg"] ?? "scene/street.jpg";
-  const [scene,cloud]=await Promise.all([load("scene/scene.json","json"),load("scene/points.bin","arrayBuffer"),plate.decode()]);
-  if(cloud.byteLength!==scene.count*10)throw Error("Incomplete point sweep");
-  render=makeRenderer(gl,scene,cloud);ready=true;$("#go").disabled=false;display(0);
+  if(window.recording?.version!==1)throw Error("Open the packaged RoadLens.html file.");
+  const program=shaderProgram(gl);
+  const {frames,start}=window.recording;
+  views=await Promise.all(frames.map(async scene=>{
+    const image=new Image();
+    image.id="plate";image.alt=plate.alt;
+    image.src="data:image/jpeg;base64,"+scene.photo;
+    await image.decode();
+    const bytes=atob(scene.points), cloud=new Uint8Array(bytes.length);
+    if(bytes.length!==scene.count*10)throw Error("Incomplete point sweep");
+    for(let i=0;i<bytes.length;i++)cloud[i]=bytes.charCodeAt(i);
+    return {scene,image,draw:makeRenderer(gl,scene,cloud,program)};
+  }));
+  time.max=views.length-1;
+  seek(start);
+  ready=true;
+  play.disabled=time.disabled=$("#go").disabled=false;
 }
 start().catch(err=>{
   $("h1").textContent="Scene unavailable";$("#caption").textContent=err.message+" · See the local setup in the repository.";
