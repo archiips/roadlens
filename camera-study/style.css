@@ -1,1 +1,114 @@
-*{box-sizing:border-box}body{margin:0;background:#0c1517;color:#f5f2e9;font-family:Inter,-apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif}main{position:relative;height:100vh;height:100svh;min-height:420px;overflow:hidden}canvas,#plate,.shade{position:absolute;inset:0;width:100%;height:100%}canvas{display:block}#plate{object-fit:cover;opacity:0;pointer-events:none}.shade{pointer-events:none;background:linear-gradient(180deg,#081013ac,transparent 27%,transparent 57%,#081013bb 80%,#081013 100%)}header,.story,footer{position:absolute;left:clamp(20px,4vw,68px);right:clamp(20px,4vw,68px)}header{top:24px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #ffffff40;padding-bottom:14px;letter-spacing:.025em}header strong{font-size:19px}header span,small{font-size:13px}.story{top:14%;pointer-events:none;text-shadow:0 2px 12px #000b}.story p{margin:0}.story #source{text-transform:uppercase;font-size:11px;letter-spacing:.17em;color:#eac99f;font-weight:650}h1{font:normal clamp(41px,5.3vw,86px)/1.08 Georgia,serif;margin:8px 0 10px;letter-spacing:-.045em}#caption{font-size:clamp(14px,1.25vw,19px);max-width:36ch;line-height:1.45}footer{bottom:clamp(16px,3vh,34px)}.navigation,.actions,nav{display:flex;align-items:center}.navigation,.actions{justify-content:space-between;gap:12px}nav{gap:clamp(6px,2vw,30px)}button{background:none;border:0;cursor:pointer;color:inherit;font:inherit;padding:10px 2px}nav button{font-size:14px;color:#d3d6d2}nav button[aria-current]{color:white;text-decoration:underline;text-underline-offset:7px;text-decoration-color:#f4b063}.truck{font-size:13px;cursor:pointer}.truck input{accent-color:#e9b47d}#position{display:block;width:100%;height:22px;margin:3px 0 6px;accent-color:#dfb284;cursor:ew-resize}#go{font-size:16px;font-weight:600}#go span{color:#efbc85}#skip{margin-right:auto;font-size:14px}small{color:#c4cbc9}#landmark{position:absolute;font-size:12px;pointer-events:none;color:#ffe5b9;text-shadow:0 1px 4px #000;transform:translate(-5px,-50%);white-space:nowrap}#landmark i{display:inline-block;width:10px;height:10px;border:1px solid currentColor;transform:rotate(45deg);margin-right:8px}button:focus-visible,input:focus-visible{outline:2px solid white;outline-offset:3px}.sr{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}button:disabled{opacity:.5}@media(max-width:520px){header{top:16px}.story{top:14%}nav{gap:12px}.truck{font-size:11px}nav button,small{font-size:12px}#caption{max-width:29ch}#note{max-width:15ch;text-align:right}}@media(max-height:540px){.story{top:19%}h1{font-size:32px;margin:3px 0}#caption{font-size:13px}}
+* { box-sizing:border-box }
+body {
+  margin:0;
+  background:#06101b;
+  color:#fffaf1;
+  font:16px -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;
+}
+main {
+  position:relative;
+  height:100svh;
+  min-height:400px;
+  overflow:hidden;
+  background:radial-gradient(ellipse at 62% 54%,#183149,#0a1828 54%,#030913);
+}
+canvas,#plate,.shade { position:absolute;inset:0;width:100%;height:100% }
+#plate { object-fit:cover;opacity:0;pointer-events:none }
+.shade {
+  pointer-events:none;
+  background:linear-gradient(180deg,#020810ab,transparent 32%,transparent 63%,#020813ed),
+             radial-gradient(ellipse at 65% 46%,transparent 40%,#01071059 90%),
+             linear-gradient(125deg,#050e1db5,transparent 43%);
+}
+header,.story,footer {
+  position:absolute;
+  left:clamp(20px,5vw,90px);
+  right:clamp(20px,5vw,90px);
+}
+header,.navigation,.actions,nav { display:flex;align-items:center;justify-content:space-between }
+header { top:5vh }
+header strong { font-size:18px;letter-spacing:-.035em }
+header span,small,#source,#landmark {
+  font:11px "SF Mono",Menlo,monospace;
+  letter-spacing:.10em;
+  text-transform:uppercase;
+}
+header span,small { color:#d2dce4 }
+.story { top:18%;pointer-events:none;text-shadow:0 1px 10px #0007 }
+.story p { margin:0 }
+#source { color:#ffce8b }
+h1 {
+  font:400 clamp(48px,6.2vw,104px)/1.08 "Baskerville",Georgia,serif;
+  margin:13px 0;
+  letter-spacing:-.048em;
+}
+#caption { font-size:clamp(15px,1.24vw,20px);max-width:36ch;line-height:1.4 }
+#landmark {
+  position:absolute;
+  transform:translate(-5px,-5px);
+  color:#ffe0a5;
+  white-space:nowrap;
+  pointer-events:none;
+  text-shadow:0 1px 4px black;
+  font-size:10px;
+}
+#landmark i {
+  display:inline-block;
+  width:10px;height:10px;
+  border:1px solid currentColor;
+  transform:rotate(45deg);
+  margin-right:6px;
+  box-shadow:0 0 10px #ffb7659c;
+}
+footer { bottom:4vh }
+nav,.actions { gap:clamp(12px,2.6vw,42px) }
+button { background:none;border:0;cursor:pointer;color:inherit;font:inherit;padding:11px 0 }
+nav button,.truck,#skip { font-size:14px;color:#c3cdd9 }
+nav button[aria-current],button:hover { color:#ffce8b }
+.truck { cursor:pointer }
+.truck input { accent-color:#ffce8b }
+#position {
+  display:block;width:100%;height:26px;
+  margin:0 0 7px;
+  appearance:none;
+  background:linear-gradient(#b9d4e377,#b9d4e377) center/100% 1px no-repeat;
+  cursor:ew-resize;
+}
+#position::-webkit-slider-thumb {
+  appearance:none;
+  background:#ffce8b;
+  width:11px;height:11px;
+  border-radius:50%;
+  box-shadow:0 0 12px #ffb765ab;
+}
+#go { font-weight:550 }
+#go span { color:#ffce8b;margin-left:9px }
+#skip { margin-right:auto }
+button:focus-visible,input:focus-visible { outline:2px solid white;outline-offset:3px }
+.sr { position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden }
+button:disabled { opacity:.5 }
+@media(max-width:600px){
+  header { top:24px }
+  .story { top:14% }
+  h1 { font-size:clamp(36px,10vw,54px) }
+  nav button,.truck,#skip { font-size:12px }
+  .truck { max-width:88px }
+  #caption { max-width:29ch }
+  #note { max-width:14ch;text-align:right;font-size:9px }
+  #go { font-size:14px }
+  footer { bottom:2vh }
+}
+@media(max-height:560px){
+  .story { top:16% }
+  h1 { font-size:34px;margin:3px 0 }
+  #caption { font-size:13px }
+  footer { bottom:1vh }
+}
+#landmark.on-photo { color:#fff6d6;text-shadow:0 1px 3px #050910,0 0 5px #050910 }
+#landmark.on-photo::after {
+  content:"";
+  position:absolute;
+  inset:-4px -6px;
+  background:#09131dbb;
+  z-index:-1;
+}

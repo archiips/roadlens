@@ -1,9 +1,9 @@
 const $ = selector => document.querySelector(selector);
 const canvas = $("canvas"), plate = $("#plate"), slider = $("#position");
 const stages = [
-  ["Mapped street · LiDAR", "The crossing", "Follow the far crossing down to the vehicle’s camera."],
-  ["Recorded photograph", "At street level", "The work truck cuts across the camera’s line of sight."],
-  ["Measured geometry · inspection view", "Three metres right", "You have moved. The recorded sensor is still in its original position."],
+  ["Mapped street · LiDAR", "The crossing", "Can the vehicle see past the truck?"],
+  ["Recorded photograph", "At street level", "Find the crossing beyond the white truck."],
+  ["Measured geometry · inspection view", "Three metres right", "Look back at the truck’s edge. The sensor stayed behind."],
 ];
 const mix = (a, b, t) => a + (b - a) * t;
 const clamp = n => Math.max(0, Math.min(1, n));
@@ -27,12 +27,22 @@ function shaderProgram(gl) {
         vec3 q=basis*(point*scale-eye);
         gl_Position=vec4(q.xy*focal+offset*q.z, 1.0004*q.z-0.10002,q.z);
         gl_PointSize=clamp(radius*13.0/max(q.z,0.2),radius*.40,radius);
-        tint=color;
+        float reflectance=dot(color,vec3(.21,.72,.07));
+        float height=1.0-smoothstep(-3.,1.6,point.y*scale);
+        tint=mix(vec3(.24,.57,.75),vec3(.70,.87,.98),height)*(.55+reflectance);
+        tint=mix(tint,vec3(1.,.81,.51),smoothstep(.69,.91,reflectance));
+        tint*=1.-smoothstep(68.,160.,q.z)*.7;
       }`],
     [gl.FRAGMENT_SHADER,`#version 300 es
       precision highp float; in vec3 tint; uniform vec4 ink; uniform bool colored;
       out vec4 pixel;
-      void main(){pixel=vec4(colored?tint:ink.rgb,ink.a);}`],
+      void main(){
+        if(!colored){pixel=ink;return;}
+        vec2 delta=gl_PointCoord-.5;
+        float r=dot(delta,delta);
+        if(r>.25) discard;
+        pixel=vec4(tint*(1.35-2.*r), ink.a*(1.-smoothstep(.035,.25,r)));
+      }`],
   ]) {
     const shader=gl.createShader(kind);
     gl.shaderSource(shader,src); gl.compileShader(shader);
@@ -84,7 +94,7 @@ function makeRenderer(gl, scene, cloud) {
     gl.drawArrays(mode,0,m.count);
   }
   return pos=>{
-    const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(devicePixelRatio,1.6);
+    const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(devicePixelRatio,1.25);
     const pw=Math.round(w*dpr),ph=Math.round(h*dpr);
     if(canvas.width!==pw || canvas.height!==ph){canvas.width=pw;canvas.height=ph;}
     gl.viewport(0,0,pw,ph);
@@ -96,28 +106,29 @@ function makeRenderer(gl, scene, cloud) {
     plate.style.objectPosition = (crop ? 50-100*shift/crop : 50)+"% 50%";
     principal[0] += 2*shift/w;
     const target=principal.map((n,i)=>n+focal[i]*anchor[i]/anchor[2]);
-    target[1] += .24*(1-smooth(pos));
+    target[1] += .23*(1-smooth(pos));
+    target[0] += (w>700 ? .44 : .26)*(1-smooth(pos));
     // Hold the landmark in frame while allowing a wider field of view high above the street.
     const approach=smooth(pos), outside=smooth(pos-1);
-    const eye=pos<=1?lerp([-40,-45,-15],[0,0,0],approach):lerp([0,0,0],scene.step,outside);
+    const eye=pos<=1?lerp([-34,-36,-4],[0,0,0],approach):lerp([0,0,0],scene.step,outside);
     const look=unit(subtract(anchor,eye));
     const forward=unit(lerp(look,[0,0,1],approach));
     const right=unit(cross([0,1,0],forward)),down=cross(forward,right);
     const basis=right.flatMap((n,i)=>[n,down[i],forward[i]]);
     const rel=subtract(anchor,eye), z=dot(forward,rel);
-    const zoom=mix(.48,1,approach);
+    const zoom=mix(.54,1,approach);
     const f=focal.map(n=>n*zoom);
     const offset=[target[0]-f[0]*dot(right,rel)/z,target[1]-f[1]*dot(down,rel)/z];
     gl.uniformMatrix3fv(uniform.basis,false,basis); gl.uniform3fv(uniform.eye,eye);
     gl.uniform2fv(uniform.focal,f); gl.uniform2fv(uniform.offset,offset);
-    gl.uniform1f(uniform.radius,dpr*6.2);
+    gl.uniform1f(uniform.radius,dpr*(8.8-2.5*approach));
     // Fade the photograph only while exactly at its calibrated pose.
     gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     const imageAlpha=plateOpacity;
     plate.style.opacity=imageAlpha;
     const world=1-imageAlpha;
     gl.depthMask(false);
-    if(world>.001) draw(lanes,gl.LINES,[.41,.55,.52,.33*world]);
+    if(world>.001) draw(lanes,gl.LINES,[.38,.70,.84,.39*world]);
     gl.depthMask(true);
     if(world>.001) draw(points,gl.POINTS,[1,1,1,world],true);
     if($("#truck").checked){
@@ -128,12 +139,14 @@ function makeRenderer(gl, scene, cloud) {
     draw(crossing,gl.LINES,[.98,.84,.62,.85]);
     if(outside>.1)draw(sensorMark,gl.LINES,[.65,.9,.9,1]);
     const label=$("#landmark");label.hidden=false;
+    label.classList.toggle("on-photo",imageAlpha>.35);
     label.style.left=(target[0]+1)*50+"%";label.style.top=(1-target[1])*50+"%";
   };
 }
 
 // Leave a short stationary interval on both sides of the photo blend.
 let plateOpacity=0;
+let lastUi;
 function display(value) {
   position=Math.max(0,Math.min(2,value));slider.value=position;
   plateOpacity=smooth(1-Math.abs(position-1)/.10);
@@ -141,6 +154,9 @@ function display(value) {
   render?.(path);
   const stage=position<.60?0:position<1.35?1:2;
   const [source,title,caption]=stages[stage];
+  const uiKey=[stage,position===0||position===1||position===2,plateOpacity>0,!!motion,position<1,position<2].join();
+  if(uiKey===lastUi)return;
+  lastUi=uiKey;
   $("#source").textContent=position===0||position===1||position===2?source:
     plateOpacity>0?"Camera photograph + measured geometry":"Measured geometry";
   $("h1").textContent=title;$("#caption").textContent=caption;
@@ -156,10 +172,10 @@ function travel(to) {
   if(!ready)return;
   stop();
   if(reduced.matches||position===to){display(to);$("#status").textContent=stages[to][1];return;}
-  motion={from:position,to,start:performance.now(),duration:1500*Math.abs(to-position)};
+  motion={from:position,to,start:performance.now(),duration:2400*Math.abs(to-position)};
   function frame(now){
     const elapsed=clamp((now-motion.start)/motion.duration);
-    const value=mix(motion.from,motion.to,smooth(elapsed));
+    const value=elapsed===1 ? motion.to : mix(motion.from,motion.to,elapsed);
     if(elapsed===1){motion=null;$("#status").textContent=stages[to][1];}
     display(value);
     if(motion)tick=requestAnimationFrame(frame);
