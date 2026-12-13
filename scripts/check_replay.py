@@ -7,6 +7,11 @@ with sync_playwright() as pw:
     page = browser.new_page(viewport={"width":1440,"height":900})
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
+    # Inject a missing annotation into frame 8 in this test page only.
+    page.add_init_script("""Object.defineProperty(window,'recording',{
+      set(value){value.frames[8].truck=null;this.testClip=value},
+      get(){return this.testClip}
+    })""")
     page.goto(Path("camera-study/scene/RoadLens.html").resolve().as_uri())
     page.wait_for_selector("#go:enabled", timeout=15000)
     page.click("#go")
@@ -16,11 +21,16 @@ with sync_playwright() as pw:
     frame = page.input_value("#time")
     for i in [0,24,8,0,int(frame)]:
         page.fill("#time",str(i))
+        assert page.is_disabled("#truck") == (i == 8)
         assert page.evaluate("""i=>{
           const f=recording.frames[i];
+          const k=f.intrinsics, scale=Math.max(innerWidth/k.width_px,innerHeight/k.height_px);
+          const top=(innerHeight-k.height_px*scale)/2;
+          const expected=recording.detector.byFrame[f.frame].filter(
+            ([id,s,x,y,r,b])=>b*scale+top>0 && y*scale+top<innerHeight);
           return document.querySelector('#plate').src.endsWith(f.photo) &&
             document.querySelector('#boxes').dataset.key.startsWith(f.frame+',') &&
-            document.querySelectorAll('#boxes button').length===recording.detector.byFrame[f.frame].length;
+            document.querySelectorAll('#boxes button').length===expected.length;
         }""",i)
     page.locator("#boxes button").first.click(timeout=2500)
     assert "score" in page.inner_text("#caption")
@@ -36,6 +46,10 @@ with sync_playwright() as pw:
     page.fill("#time","24")
     page.set_viewport_size({"width":390,"height":844})
     page.emulate_media(reduced_motion="reduce")
+    page.wait_for_function("""[...document.querySelectorAll('#boxes button')].every(b=>{
+        const r=b.getBoundingClientRect();
+        return r.right>0 && r.left<innerWidth && r.top<innerHeight && r.bottom>0;
+    })""")
     page.screenshot(path="data/reveal.jpg")
     page.click('[data-position="2"]')
     assert not page.is_visible("#boxes button")

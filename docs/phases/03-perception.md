@@ -23,3 +23,9 @@ The local [export recipe](../../README.md#rebuild-locally) produces a version 1 
 NanoDet results are keyed by the source JPEG timestamp. Each row holds COCO class index, score and two corners in original pixels. The model digest is stored with the results. A box overlapping an annotation does not establish track identity. No detector output is extrapolated to the exterior camera. The package preloads all frames for repeatable seeks, so measure memory before extending the interval.
 
 The remaining checks include SDK projection parity, sweep timing and motion compensation, absent annotations, viewport clipping, performance and a recorded observer walkthrough. Nearest-sweep association can leave moving objects displaced. Do not infer visibility from a gap in the points or a missed detection.
+
+## Calibration check
+
+Run `uv venv --python 3.11 data/sdk`, then `uv pip install --python data/sdk/bin/python av2==0.3.6` and `data/sdk/bin/python scripts/check_projection.py` after export. The [AV2 sensor guide](https://argoverse.github.io/user-guide/datasets/sensor.html) documents that points already share a compensated ego pose at sweep time. Apply only the sweep-to-image ego transform. Applying return offsets a second time would move stationary surfaces.
+
+Across 25 frames the maximum absolute camera/sweep offset was 40.425223 ms. All stored XYZ components agreed with SDK geometry within 5.01 mm. The maximum crossing corner difference was 0.00195 source pixels. Of 302,320 in-image samples at least five metres deep, the 95th percentile discrepancy after centimetre packing was 0.7723 pixels or less. These are numerical agreement checks. Moving traffic can still shift between exposures.

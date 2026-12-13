@@ -36,9 +36,12 @@ def package_frame(frame, sweep):
             line = vertices(lane[side])
             if np.min(np.linalg.norm(line, axis=1)) < 100:
                 lanes.append(line.round(3).tolist())
-    truck = next(r for r in read("annotations.feather") if r["timestamp_ns"] == sweep and r["track_uuid"] == TRUCK)
-    half = np.array([truck[c+"_m"] for c in ("length", "width", "height")]) / 2
-    corners = transform(ego_to_view @ pose(truck), np.array(list(product((-1,1), repeat=3))) * half)
+    truck = next((r for r in read("annotations.feather")
+                  if r["timestamp_ns"] == sweep and r["track_uuid"] == TRUCK), None)
+    corners = None
+    if truck:
+        half = np.array([truck[c+"_m"] for c in ("length", "width", "height")]) / 2
+        corners = transform(ego_to_view @ pose(truck), np.array(list(product((-1,1), repeat=3))) * half).round(4).tolist()
     table = feather.read_table(ROOT/f"{sweep}.feather")
     xyz = transform(ego_to_view, np.column_stack([table[c].to_numpy() for c in "xyz"]))
     keep = (np.linalg.norm(xyz, axis=1) < 135) & (xyz[:, 2] > -65)
@@ -64,8 +67,8 @@ def package_frame(frame, sweep):
     packed["rgb"] = rgb
     return dict(frame=str(frame), sweep=str(sweep), count=len(xyz), intrinsics=k,
                 cameraToEgo=pose(sensor).tolist(), framePose=poses[frame].tolist(),
-                sweepPose=poses[sweep].tolist(), track=TRUCK,
-                crossing=outline.round(4).tolist(), lanes=lanes, truck=corners.round(4).tolist(),
+                sweepPose=poses[sweep].tolist(), track=TRUCK if truck else None,
+                crossing=outline.round(4).tolist(), lanes=lanes, truck=corners,
                 step=(ego_to_view[:3,:3] @ [0,-3,0]).tolist(),
                 photo=base64.b64encode(photo.read_bytes()).decode(),
                 points=base64.b64encode(packed.tobytes()).decode())

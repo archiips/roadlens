@@ -77,9 +77,9 @@ function makeRenderer(gl, scene, cloud, p) {
   const points=mesh(cloud,true);
   const lanes=floats(scene.lanes.flatMap(segments));
   const crossing=floats(segments([...scene.crossing,scene.crossing[0]]));
-  const corners=scene.truck;
+  const corners=scene.truck ?? [];
   const edges=floats(corners.flatMap((v,i)=>[1,2,4].filter(bit=>i<(i^bit)).flatMap(bit=>[v,corners[i^bit]])));
-  const faces=floats([[0,1,3,2],[4,6,7,5],[0,4,5,1],[2,3,7,6],[0,2,6,4],[1,5,7,3]]
+  const faces=floats(!scene.truck?[]:[[0,1,3,2],[4,6,7,5],[0,4,5,1],[2,3,7,6],[0,2,6,4],[1,5,7,3]]
     .flatMap(([a,b,c,d])=>[a,b,c,a,c,d].map(i=>corners[i])));
   const sensorMark=floats([[-.35,0,0],[.35,0,0],[0,-.35,0],[0,.35,0],[0,0,0],[0,0,1.5]]);
   const anchor=scene.crossing.reduce((a,v)=>a.map((n,i)=>n+v[i]/4),[0,0,0]);
@@ -132,7 +132,9 @@ function makeRenderer(gl, scene, cloud, p) {
     if(world>.001) draw(lanes,gl.LINES,[.38,.70,.84,.39*world]);
     gl.depthMask(true);
     if(world>.001) draw(points,gl.POINTS,[1,1,1,world],true);
-    if($("#truck").checked){
+    $("#truck").disabled=!scene.truck;
+
+    if(scene.truck && $("#truck").checked){
       gl.colorMask(false,false,false,false); gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1,1);draw(faces,gl.TRIANGLES,[0,0,0,1]);gl.disable(gl.POLYGON_OFFSET_FILL);
       gl.colorMask(true,true,true,true);draw(edges,gl.LINES,[1,.71,.38,.95]);
@@ -210,6 +212,8 @@ function overlay(scene,scale,left,top){
   boxes.replaceChildren();
   $("#caption").textContent=results.length?"Pick a box. Does the label match the street?":"No predictions on this frame.";
   for(const [id,score,x,y,x2,y2] of results){
+    if(x2*scale+left<=0 || y2*scale+top<=0 ||
+       x*scale+left>=innerWidth || y*scale+top>=canvas.clientHeight)continue;
     const b=document.createElement("button");
     const label=(names[id]??"Class "+id)+" · score "+score.toFixed(2);
     b.setAttribute("aria-label",label);
@@ -219,9 +223,12 @@ function overlay(scene,scale,left,top){
     b.onclick=()=>{
       pause();
       for(const other of boxes.children)other.setAttribute("aria-pressed",String(b===other));
-      $("#caption").textContent=$("#status").textContent="NanoDet · "+label;
+      $("#caption").textContent=$("#status").textContent="NanoDet prediction · "+label;
     };
     boxes.append(b);
+  }
+  if(results.length && !boxes.childElementCount){
+    $("#caption").textContent="Predictions outside this crop.";
   }
 }
 function refresh(){
@@ -245,6 +252,7 @@ laser.oninput=()=>{
 function seek(i){
   const {image,draw,scene}=views[i];
   current=i;
+  $("#truckLabel").textContent=scene.truck?"AV2 truck annotation":"Truck unannotated";
   if(plate!==image){
     plate.replaceWith(image);
     plate=image;
