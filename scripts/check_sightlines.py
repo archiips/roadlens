@@ -8,9 +8,9 @@ from study_crossing import CAM, CROSSING, ROOT, TRUCK, blocked, pose, read, tran
 
 source = """
 import fs from 'node:fs';
-import {sightlines} from './camera-study/visibility.mjs';
+import {experiment} from './camera-study/experiment.mjs';
 const clip=JSON.parse(fs.readFileSync(process.argv[1],'utf8').split('window.recording=')[1].split(';\\n')[0]);
-console.log(JSON.stringify(clip.frames.map(f=>[f.frame,f.sweep,sightlines(f).map(s=>s.state)])));
+console.log(JSON.stringify(clip.frames.map(f=>[f.frame,f.sweep,Array.from({length:9},(_,i)=>experiment(f,i/4).samples.map(s=>s.state))])));
 """
 frames = json.loads(subprocess.check_output(["node", "--input-type=module", "-e", source, OUT/"RoadLens.html"]))
 poses = {r["timestamp_ns"]: pose(r) for r in read("city_SE3_egovehicle.feather")}
@@ -22,13 +22,23 @@ a,b,c,d = np.array([[p[k] for k in "xyz"] for p in crossing["edge1"] + crossing[
 grid = np.array([(1-u)*((1-v)*a+v*b)+u*((1-v)*d+v*c)
                  for u,v in product(np.linspace(.02,.98,17), np.linspace(.02,.98,33))])
 assert len(frames)==25
-for frame,sweep,states in frames:
+for frame,sweep,positions in frames:
     inverse = np.linalg.inv(poses[int(sweep)])
     origin = (inverse @ poses[int(frame)] @ camera)[:3,3]
     targets = transform(inverse,grid)
     truck = trucks[int(sweep)]
     size = np.array([truck[k+"_m"] for k in ("length","width","height")])
-    inner = blocked(origin, targets, pose(truck), size-.002)
-    outer = blocked(origin, targets, pose(truck), size+.002)
-    np.testing.assert_array_equal(states, np.where(inner,"blocked",np.where(outer,"unknown","miss")),err_msg=frame)
-print(len(frames)*len(grid), "sightlines agree with the original ego-frame test")
+    # Shift in sweep ego coordinates using the source pose, independent of
+    # the browser's corner reconstruction and camera-frame projection.
+    baseline = pose(truck)
+    side = baseline[:3,1]
+    away = side*np.sign(side @ (baseline[:3,3]-origin))
+    assert len(positions)==9
+    for index, states in enumerate(positions):
+        shifted = baseline.copy()
+        shifted[:3,3] += away*(index/4)
+        inner = blocked(origin, targets, shifted, size-.002)
+        outer = blocked(origin, targets, shifted, size+.002)
+        np.testing.assert_array_equal(states, np.where(inner,"blocked",np.where(outer,"unknown","miss")),
+                                      err_msg=f"{frame} at {index/4} m")
+print(len(frames)*len(grid), "baseline and", 8*len(frames)*len(grid), "shifted rays agree with ego-frame test")
