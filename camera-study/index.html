@@ -9,6 +9,10 @@
 <main aria-label="The work-zone crossing">
 <img id="plate" alt="A white work truck on the left side of a Washington, DC street near a crossing.">
 <canvas aria-label="Measured street geometry"></canvas><div id="boxes"></div><div class="shade"></div>
+<svg id="paths" aria-hidden="true">
+<path id="ghost"/><path id="past"/><path id="prediction"/><path id="outcome"/>
+<circle id="car" r="9"/><circle id="observed" r="5"/>
+</svg>
 <header><strong>Invisible Roads</strong><span>Washington, DC</span></header>
 <section class="story"><p id="source">Camera study</p><h1>The crossing</h1><p id="caption">Loading the recorded scene…</p></section>
 <div id="landmark" hidden><i></i> Mapped crossing</div>
@@ -16,11 +20,24 @@
 <button id="target" hidden aria-label="Trace the sightline to the crossing">Crossing · trace ray</button>
 <div id="hit" hidden>Truck</div>
 <footer>
+<button id="future" disabled>Explore Futures · 2 seconds ahead ↗</button>
+<div id="compare" hidden>
+<div id="guess">Your guess
+<button>Slower</button><button>Same speed</button><button>Faster</button></div>
+<div id="result" hidden>
+<label for="horizon">Forecast</label>
+<input id="horizon" type="range" min="0" max="2" value="0" step=".01">
+<output id="elapsed">+0.00 s</output>
+<button id="actual">Reveal recording</button>
+</div>
+<button id="back">← Back to crossing</button>
+</div>
 <div id="orbit" hidden>
 <label for="angle">Orbit</label><input id="angle" type="range" step="0.1" min="-22" max="22" value="0" aria-label="Orbit angle in degrees">
 <button id="trace" aria-pressed="false">Trace one ray</button>
 <label><input type="checkbox" id="context" checked> Street context</label>
 </div>
+<label id="blend" hidden>Photo <input type="range" id="density" min="0" max="100" value="55" aria-label="LiDAR blend percentage"> Points</label>
 <div id="layers" hidden>
 <label><input type="checkbox" id="predict"> NanoDet predictions</label>
 <label><input type="checkbox" id="laser"> Reveal LiDAR</label>

@@ -213,3 +213,28 @@ button:disabled { opacity:.5 }
   .exterior .story { top:3%;max-width:30ch }
   .exterior h1 { font-size:26px }
 }
+
+#paths { position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:none;stroke:white;stroke-width:2 }
+#paths path { stroke-linecap:round }
+#past { stroke:#d1ecfa;opacity:.8 }
+#prediction,.comparing #car { stroke:#ffb665;stroke-width:4 }
+#prediction { stroke-dasharray:9 7 }
+#car { filter:drop-shadow(0 0 5px #9befff);fill:#07162466 }
+#observed { fill:white }
+#future,#actual,#guess button { color:#ffcf90 }
+#future { font-size:14px }
+.comparing .navigation,.comparing .transport,.comparing #position,.comparing .actions { display:none }
+#guess:not([hidden]),#result:not([hidden]) { display:flex;align-items:center;gap:1.3em }
+#horizon { flex:1;min-width:60px;accent-color:#ffb665 }
+#elapsed { font:12px Menlo,monospace }
+.comparing .story { top:11% }
+.comparing h1 { font-size:clamp(32px,4.4vw,70px) }
+@media(max-width:600px){
+  #compare { font-size:13px }
+  #guess:not([hidden]),#result:not([hidden]) { gap:9px;flex-wrap:wrap }
+}
+#ghost { fill:#ffb66530;stroke:#ffc47d;stroke-width:1.5;stroke-linejoin:round }
+#blend:not([hidden]) { display:flex;align-items:center;gap:12px;font-size:13px }
+#density { accent-color:#8ee7ff;width:min(240px,45vw) }
+#result input { appearance:none;background:linear-gradient(#fed69a,#fed69a) center/100% 2px no-repeat;height:28px;cursor:ew-resize }
+#result input::-webkit-slider-thumb { appearance:none;width:4px;height:18px;background:#ffce8b }

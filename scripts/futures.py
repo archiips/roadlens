@@ -1,4 +1,5 @@
 """Retrospective AV2 annotation baseline. Never use the interval-wide backdrop."""
+from itertools import product
 import numpy as np
 from study_crossing import ACTOR, pose, read, transform
 
@@ -33,8 +34,9 @@ def evaluate(track, forecast):
 
 def export(frames,start):
     poses = {r["timestamp_ns"]:pose(r) for r in read("city_SE3_egovehicle.feather")}
+    records = read("annotations.feather")
     track = {r["timestamp_ns"]:transform(poses[r["timestamp_ns"]],pose(r)[:3,3])
-             for r in read("annotations.feather") if r["track_uuid"]==ACTOR}
+             for r in records if r["track_uuid"]==ACTOR}
     cutoff = int(frames[start]["sweep"])
     forecast = predict({t:p for t,p in track.items() if t<=cutoff},cutoff)
     observed = evaluate(track,forecast)
@@ -46,6 +48,10 @@ def export(frames,start):
         history = sorted(s for s in track if t-NS<=s<=t)
         frame["approach"] = transform(view,np.array([track[s] for s in history])).tolist()
         if t==cutoff and frame is frames[start]:
+            actor = next(r for r in records if r["track_uuid"]==ACTOR and r["timestamp_ns"]==t)
+            half = np.array([actor[k+"_m"] for k in ("length","width","height")])/2
+            local = np.array(list(product((-1,1),repeat=3)))*half
+            forecast["box"] = transform(view @ poses[t] @ pose(actor),local).tolist()
             forecast["view"] = transform(view,np.array(forecast["samples"])).tolist()
             for row in observed:
                 row["view"] = transform(view,np.array(row["city"])).tolist()

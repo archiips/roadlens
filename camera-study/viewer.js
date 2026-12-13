@@ -1,6 +1,7 @@
 import {sightlines} from "./visibility.mjs";
 const $ = selector => document.querySelector(selector);
 const canvas = $("canvas"), slider = $("#position");
+let comparing=false, guess="", revealed=false, savedFrame, firstPlay=true;
 let plate = $("#plate");
 const stages = [
   ["Mapped street · LiDAR", "The crossing", "Can the vehicle see past the truck?"],
@@ -24,7 +25,7 @@ function shaderProgram(gl) {
     [gl.VERTEX_SHADER,`#version 300 es
       in vec3 point, color; uniform vec3 eye; uniform mat3 basis;
       uniform vec2 focal, offset; uniform float scale, radius;
-      uniform float curtain, lift;
+      uniform float curtain, lift, depthColor;
       uniform bool scenery;
       uniform mat4 contextToView;
       out vec3 tint; out float exposure;
@@ -47,6 +48,8 @@ function shaderProgram(gl) {
         }else{
           tint*=1.-.28*lift;
         }
+        vec3 depthTint=mix(vec3(1.,.67,.23),vec3(.20,.85,1.),smoothstep(12.,42.,length(world)));
+        tint=mix(tint,depthTint,depthColor);
         // Editorial near-to-far reveal. Depth is metric, timing is artistic.
         float range=length(point*scale);
         float edge=curtain-log2(1.+range);
@@ -78,7 +81,7 @@ function shaderProgram(gl) {
 
 function makeRenderer(gl, scene, cloud, p, context) {
   gl.useProgram(p);
-  const uniform = Object.fromEntries(["eye","basis","focal","offset","scale","radius","ink","colored","curtain","contextToView","scenery","lift"]
+  const uniform = Object.fromEntries(["eye","basis","focal","offset","scale","radius","ink","colored","curtain","contextToView","scenery","lift","depthColor"]
     .map(name=>[name,gl.getUniformLocation(p,name)]));
   const point=gl.getAttribLocation(p,"point"), color=gl.getAttribLocation(p,"color");
   function mesh(data, packed=false) {
@@ -186,8 +189,15 @@ function makeRenderer(gl, scene, cloud, p, context) {
     const eye=pos<=1?lerp([-34,-36,-4],origin,approach):
       lerp(lerp(origin,scene.step,smooth((pos-1)/.32)),orbit,lift);
     const aim=lerp(anchor,pivot,lift);
+    if(comparing){
+      const path=window.recording.futures.forecast.view;
+      const center=lerp(path[0],path.at(-1),.5);
+      aim.splice(0,3,...center);
+      eye.splice(0,3,...subtract(center,[23,24,portrait?28:8]));
+    }
     target[0]=mix(target[0],portrait?0:.12,lift);
     target[1]=mix(target[1],portrait?.04:.12,lift);
+    if(comparing){target[0]=0;target[1]=-.06;}
     const look=unit(subtract(aim,eye));
     const forward=unit(lerp(look,[0,0,1],approach*(1-lift)));
     const right=unit(cross([0,1,0],forward)),down=cross(forward,right);
@@ -204,11 +214,19 @@ function makeRenderer(gl, scene, cloud, p, context) {
     const clearance=Math.max(h*.10,h*(portrait?.52:.56)-Math.min(218,h*.33));
     const fit=slope>0?Math.min(lens,clearance/slope):lens;
     const f=focal.map((n,i)=>mix(n*zoom,i?-2*fit/h:2*fit/w,lift));
-    function pin(el,point){
+    if(comparing){
+      const focus=Math.min(w*1.1,h*1.22);
+      f[0]=2*focus/w; f[1]=-2*focus/h;
+    }
+    function project(point){
       const r=subtract(point,eye), depth=dot(forward,r);
       const x=offset[0]+f[0]*dot(right,r)/depth;
       const y=offset[1]+f[1]*dot(down,r)/depth;
-      el.style.left=(1+x)*50+"%";el.style.top=(1-y)*50+"%";
+      return [(1+x)*w/2,(1-y)*h/2];
+    }
+    function pin(el,point){
+      const [x,y]=project(point);
+      el.style.left=x+"px";el.style.top=y+"px";
     }
     const offset=[target[0]-f[0]*dot(right,rel)/z,target[1]-f[1]*dot(down,rel)/z];
     gl.uniformMatrix3fv(uniform.basis,false,basis); gl.uniform3fv(uniform.eye,eye);
@@ -216,7 +234,9 @@ function makeRenderer(gl, scene, cloud, p, context) {
     gl.uniform1f(uniform.radius,dpr*(8.8-2.5*approach+3.5*lift));
     // Fade the photograph only while exactly at its calibrated pose.
     gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-    const imageAlpha=plateOpacity*(1-.78*reveal);
+    const density=Number($("#density").value)/100;
+    const imageAlpha=plateOpacity*(1-density*reveal);
+    gl.uniform1f(uniform.depthColor,plateOpacity*reveal);
     plate.style.opacity=imageAlpha;
     const world=1-imageAlpha;
     gl.uniform1f(uniform.curtain, mix(8.5, 1+7.5*reveal, plateOpacity));
@@ -232,15 +252,15 @@ function makeRenderer(gl, scene, cloud, p, context) {
       gl.uniform1i(uniform.scenery,0);
     }
     gl.depthMask(true);
-    const strength=Math.max(world,plateOpacity*smooth(reveal*4));
+    const strength=Math.max(world,plateOpacity*smooth(reveal*4)*Math.min(1,density*1.65));
     if(strength>.001) draw(points,gl.POINTS,[1,1,1,strength],true);
 
-    if(scene.truck && $("#truck").checked){
+    if(!comparing && scene.truck && $("#truck").checked){
       gl.colorMask(false,false,false,false); gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(1,1);draw(faces,gl.TRIANGLES,[0,0,0,1]);gl.disable(gl.POLYGON_OFFSET_FILL);
       gl.colorMask(true,true,true,true);draw(edges,gl.LINES,[1,.71,.38,.95]);
     }
-    draw(crossing,gl.LINES,[.98,.84,.62,.85]);
+    if(!comparing && !(position===1 && laser.checked))draw(crossing,gl.LINES,[.98,.84,.62,.85]);
     const marker=$("#origin");
     marker.hidden=lift<.92;
     marker.disabled=position!==2;
@@ -283,7 +303,9 @@ function makeRenderer(gl, scene, cloud, p, context) {
       $("#orbit").dataset.blocked=blocked.length;
       $("#orbit").dataset.unknown=samples.filter(s=>s.state==="unknown").length;
     }
-    const label=$("#landmark");label.hidden=!$("#target").hidden;
+    $("#paths").style.display=position===0?"block":"none";
+    if(position===0)drawTrack(scene,project);
+    const label=$("#landmark");label.hidden=comparing || !$("#target").hidden || (position===1 && laser.checked);
     label.classList.toggle("on-photo",imageAlpha>.35);
     pin(label,anchor);
   };
@@ -296,6 +318,8 @@ function display(value) {
   position=Math.max(0,Math.min(2,value));slider.value=position;
   plateOpacity=smooth(1-Math.abs(position-1)/.10);
   if(position!==2)$("#note").textContent=position>1.18 && $("#context").checked?"13 sweeps + map":"AV2 recording";
+  $("#blend").hidden=position!==1 || !laser.checked;
+  $("#future").hidden=position!==0 || comparing || !!motion;
   $("#orbit").hidden=position!==2;
   $("main").classList.toggle("exterior",position===2);
   const path=position<.90?position/.90:position>1.10?1+(position-1.10)/.90:1;
@@ -316,8 +340,8 @@ function display(value) {
   $("#skip").hidden=!motion;
   if(position===1 && laser.checked){
     $("#source").textContent="LiDAR + recorded image";
-    $("h1").textContent="Between the points";
-    $("#caption").textContent="Each point is a measured return. A gap can hide something.";
+    $("h1").textContent="How far away?";
+    $("#caption").textContent="Amber points are near (up to 12 m). Blue points are farther away (42 m or more).";
   }
   render?.(path);
 }
@@ -420,6 +444,7 @@ function refresh(){
   display(position);
 }
 predict.oninput=refresh;
+$("#density").oninput=()=>display(position);
 laser.oninput=()=>{
   cancelAnimationFrame(revealTick);
   pause();
@@ -454,7 +479,7 @@ function pause(){
   playback=null;
   play.textContent="Play";
 }
-time.oninput=()=>{pause();stop();seek(+time.value);};
+time.oninput=()=>{firstPlay=false;pause();stop();seek(+time.value);};
 const speed=$("#speed");
 speed.onchange=()=>{
   if(playback){pause();play.click();}
@@ -462,7 +487,8 @@ speed.onchange=()=>{
 play.onclick=()=>{
   if(playback){pause();return;}
   stop();
-  if(current===views.length-1)seek(0);
+  if(current===views.length-1 || (firstPlay && position===0 && current===window.recording.start))seek(0);
+  firstPlay=false;
   const rate=Number(speed.value);
   const start=performance.now(), offset=views[current].scene.ms;
   play.textContent="Pause";
@@ -483,6 +509,87 @@ function decodePoints(layer){
   for(let i=0;i<bytes.length;i++)cloud[i]=bytes.charCodeAt(i);
   return cloud;
 }
+function drawTrack(scene,project){
+  const {forecast,observed}=window.recording.futures;
+  $("#ghost").setAttribute("d","");
+  const line=(points)=>points.map((p,i)=>(i?"L":"M")+project(p).join(",")).join(" ");
+  const dotAt=(id,p)=>{
+    const [x,y]=project(p);
+    $(id).setAttribute("cx",x);$(id).setAttribute("cy",y);
+  };
+  $("#past").setAttribute("d",line(scene.approach));
+  $("#prediction").setAttribute("d","");
+  $("#outcome").setAttribute("d","");
+  $("#observed").style.display="none";
+  dotAt("#car",scene.approach.at(-1));
+  if(!comparing){
+    $("#caption").textContent="Follow the white ring. It marks an approaching car on the recorded track.";
+    return;
+  }
+  const speedKmh=Math.hypot(...forecast.velocity.slice(0,2))*3.6;
+  $("#source").textContent="Futures · AV2 track · frozen at "+(scene.ms/1000).toFixed(2)+" s";
+  $("h1").textContent=guess?"Two seconds ahead":"Will it slow down?";
+  $("#caption").textContent="The car is approaching at "+speedKmh.toFixed(1)+" km/h. Will it keep that speed for two seconds?";
+  if(!guess)return;
+  const t=Number($("#horizon").value);
+  const index=Math.min(forecast.view.length-2,Math.floor(t/forecast.stepSeconds));
+  const point=lerp(forecast.view[index],forecast.view[index+1],t/forecast.stepSeconds-index);
+  $("#prediction").setAttribute("d",line([...forecast.view.slice(0,index+1),point]));
+  dotAt("#car",point);
+  // The translucent cuboid translates with the prediction. Its yaw stays fixed.
+  const box=forecast.box.map(corner=>corner.map((v,i)=>v+point[i]-forecast.view[0][i]));
+  $("#ghost").setAttribute("d",[[0,2,6,4],[1,3,7,5],[0,1,3,2],[4,5,7,6]]
+    .map(face=>line(face.map(i=>box[i]))+"Z").join(" "));
+  $("#elapsed").textContent="+"+t.toFixed(2)+" s";
+  $("#caption").textContent="Your guess · "+guess+". The dashed path holds velocity constant using one second of track history.";
+  if(!revealed)return;
+  const rows=observed.filter(r=>r.seconds<=t);
+  const last=rows.at(-1);
+  $("#outcome").setAttribute("d",rows.map((r,i)=>
+    (i && r.seconds-rows[i-1].seconds<.11?"L":"M")+project(r.view).join(",")).join(" "));
+  $("#observed").style.display="";
+  dotAt("#observed",last.view);
+  const distance=Math.hypot(...subtract(last.city,observed[0].city).slice(0,2));
+  const summary=t===2?" Recorded vs predicted net speed · "+(distance*3.6/last.seconds).toFixed(1)+" vs "+speedKmh.toFixed(1)+" km/h.":"";
+  $("#caption").textContent="Your guess · "+guess+". Solid white is recorded. The dashed estimate is "+last.error.toFixed(2)+" m away at +"+last.seconds.toFixed(2)+" s."+summary;
+}
+let animation;
+function runForecast(){
+  cancelAnimationFrame(animation);
+  const start=performance.now();
+  function step(now){
+    const t=reduced.matches?2:Math.min(2,(now-start)/1000);
+    $("#horizon").value=t;
+    display(0);
+    if(t<2)animation=requestAnimationFrame(step);
+  }
+  step(start);
+}
+$("#future").onclick=()=>{
+  pause();stop();savedFrame=current;
+  comparing=true;guess="";revealed=false;
+  $("main").classList.add("comparing");
+  $("#compare").hidden=false;$("#guess").hidden=false;$("#result").hidden=true;
+  $("#actual").textContent="Reveal recording";
+  seek(window.recording.start);
+};
+document.querySelectorAll("#guess button").forEach(button=>button.onclick=()=>{
+  guess=button.textContent;
+  $("#guess").hidden=true;$("#result").hidden=false;
+  runForecast();
+});
+$("#actual").onclick=()=>{
+  revealed=true;$("#actual").textContent="Replay both";
+  runForecast();
+};
+$("#horizon").oninput=()=>{cancelAnimationFrame(animation);display(0);};
+$("#back").onclick=()=>{
+  cancelAnimationFrame(animation);
+  comparing=false;revealed=false;guess="";
+  $("main").classList.remove("comparing");$("#compare").hidden=true;
+  lastUi=null;seek(savedFrame);
+};
+
 async function start(){
   const gl=canvas.getContext("webgl2",{alpha:true,antialias:false});
   if(!gl)throw Error("This camera study requires WebGL 2.");
@@ -499,7 +606,7 @@ async function start(){
   time.max=views.length-1;
   seek(start);
   ready=true;
-  play.disabled=time.disabled=$("#go").disabled=false;
+  $("#future").disabled=play.disabled=time.disabled=$("#go").disabled=false;
 }
 start().catch(err=>{
   $("h1").textContent="Scene unavailable";$("#caption").textContent=err.message+" · See the local setup in the repository.";

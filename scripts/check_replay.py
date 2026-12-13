@@ -72,6 +72,8 @@ with sync_playwright() as pw:
         rgbaAndPackedPointMiB:bytes/1048576};
     }"""))
     page.check("#laser")
+    page.wait_for_function("Number(document.querySelector('#plate').style.opacity)<=0.451")
+    page.fill("#density","90")
     page.wait_for_function("Number(document.querySelector('#plate').style.opacity)<0.23")
     # An empty detector response must clear all boxes on seek.
     page.evaluate("recording.detector.byFrame[recording.frames[1].frame]=[]")
