@@ -6,7 +6,8 @@
   "scripts": {
     "build": "esbuild src/beauty.js --bundle --format=iife --minify --target=es2020 --legal-comments=none --outfile=../camera-study/city-beauty.js",
     "textures": "node pack-textures.mjs",
-    "cars": "node pack-cars.mjs"
+    "cars": "node pack-cars.mjs",
+    "hero": "node pack-hero.mjs"
   },
   "keywords": [],
   "author": "",

@@ -21,6 +21,7 @@ import TEX from "./textures.js";
 import { buildTrees } from "./trees.js";
 import { buildTruck } from "./truck.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import CARS from "./cars.js";
 
 const STRIDE = 15;
@@ -454,7 +455,7 @@ float cityRough, cityMetal, cityWet, cityReflK, cityFogK, cityGlass, cityTrans; 
     vec2 d = P.xz - uEgo.xy, f = vec2(sin(uEgo.z), -cos(uEgo.z));
     float along = dot(d, f), across = abs(dot(d, vec2(-f.y, f.x)));
     float rear = max(0., -along - 2.);
-    outgoingLight += vec3(1., .03, .01) * (0.4 + cityWet) * exp(-abs(across - .7) * 5. - rear * .65) * step(2., -along) * 0.5;
+    outgoingLight += vec3(1., .03, .01) * (0.25 + cityWet) * exp(-pow(across * 0.9, 2.0) - rear * 0.5) * smoothstep(1.6, 3.2, -along) * 0.35;
     outgoingLight += vec3(1.0, .88, .7) * exp(-across * across * 0.18 - pow(max(along - 9.0, 0.0) * 0.07, 2.0)) * smoothstep(2.5, 6.0, along) * 0.12 * (0.3 + uEnv.z);
   }` : ""}
   outgoingLight = mix(outgoingLight, haze(-V), fogAmount(P, cameraPosition) * cityFogK);
@@ -783,6 +784,54 @@ ${kind === "leaf" ? `{
       for (const id of Object.keys(pools)) if (/^car(Hi|Low|Mesh)/.test(id)) { for (const g of pools[id].list) scene.remove(g); delete pools[id]; }
       placeParked();
     }
+  }
+  // Hero car: Hyundai Ioniq 5 low poly (andikapratamaw, Sketchfab, CC BY 4.0)
+  // with a rebuilt roof sensor. Loaded from city-hero.js after start-up.
+  {
+    const tag = document.createElement("script");
+    tag.src = "city-hero.js"; tag.async = true;
+    tag.onload = () => {
+      const b64 = window.__roadlensHero; if (!b64) return;
+      const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer;
+      new GLTFLoader().parse(bin, "", gltf => {
+        const root = new THREE.Group(), car = gltf.scene;
+        car.scale.x = -1; root.add(car);
+        car.traverse(o => {
+          if (!o.isMesh) return;
+          o.castShadow = o.receiveShadow = true;
+          const src = o.material, em = src.emissive && src.emissive.getHex() ? src.emissive.clone() : null;
+          const pm = new THREE.MeshPhysicalMaterial({ map: src.map, color: src.color, roughness: 0.32, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.06 });
+          if (em) { pm.emissive = em; pm.emissiveIntensity = 2.5; }
+          atmosphere(pm, "car-hero"); o.material = pm;
+        });
+        root.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(root);
+        root.add(buildSensor(box));
+        overrides.ego = root;
+        if (pools.ego) { for (const g of pools.ego.list) scene.remove(g); delete pools.ego; }
+      }, e => console.warn("RoadLens: hero car failed", e));
+    };
+    document.head.appendChild(tag);
+  }
+  function buildSensor(box) {
+    // Roof rack, smoked lidar drum with a teal band and a ceramic cap, plus
+    // corner sensor pods; same layout as the classic observation car.
+    const g = new THREE.Group(), y0 = box.max.y - 0.04, z0 = (box.min.z + box.max.z) / 2 - 0.25;
+    const paint = new THREE.MeshPhysicalMaterial({ color: 0xe8eeec, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08 });
+    const smoke = new THREE.MeshPhysicalMaterial({ color: 0x0a141b, roughness: 0.08, metalness: 0.2, clearcoat: 1 });
+    const rack = new THREE.MeshStandardMaterial({ color: 0x1a2630, roughness: 0.55, metalness: 0.6 });
+    const teal = new THREE.MeshStandardMaterial({ color: 0x0b3d37, emissive: 0x1ad6be, emissiveIntensity: 2.2 });
+    for (const [m, k] of [[paint, "paint"], [smoke, "smoke"], [rack, "rack"], [teal, "teal"]]) atmosphere(m, "sensor-" + k);
+    const add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+    add(new RoundedBoxGeometry(1.0, 0.05, 0.9, 2, 0.02), rack, 0, y0 + 0.025, z0);
+    add(new THREE.CylinderGeometry(0.36, 0.38, 0.06, 48), paint, 0, y0 + 0.08, z0);
+    add(new THREE.CylinderGeometry(0.31, 0.31, 0.15, 48), smoke, 0, y0 + 0.185, z0);
+    add(new THREE.CylinderGeometry(0.314, 0.314, 0.016, 48), teal, 0, y0 + 0.2, z0);
+    add(new THREE.CylinderGeometry(0.29, 0.315, 0.045, 48), paint, 0, y0 + 0.282, z0);
+    for (const sx of [-1, 1]) {
+      add(new RoundedBoxGeometry(0.09, 0.14, 0.12, 2, 0.03), smoke, sx * (box.max.x - 0.02), box.min.y + 0.95, box.max.z - 1.2);
+    }
+    return g;
   }
   const ground = take("ground"); pools.ground.used = 0; ground.userData.fixed = true;
   const wheelGrp = take("wheel"); pools.wheel.used = 0; wheelGrp.userData.fixed = true;
