@@ -79,12 +79,12 @@
     if (b.walker) return {...before, ...at, speed: 0, contact: true, contactWith: "walker"};
     if (inward >= 0 && !start.some(Boolean)) {
       // The other body is pulling away faster than the car closes: no impulse.
-      return {...after, ...at, contact: true, contactWith: b.walker ? "walker" : "vehicle"};
+      return {...after, ...at, contact: true, contactWith: b.walker ? "walker" : "vehicle", contactBody: b, contactNormal: normal};
     }
     // Keep a damped tangent of the remaining motion (glancing scrape).
     const tangent = [rest[0] - normal[0] * Math.min(0, inward) + vb[0] * remaining, rest[1] - normal[1] * Math.min(0, inward) + vb[1] * remaining];
     const slide = 0.75, align = 1 - dot(normal, fwd) ** 2;
-    let out = {...after, ...at, contact: true, contactWith: "vehicle"};
+    let out = {...after, ...at, contact: true, contactWith: "vehicle", contactBody: b, contactNormal: normal};
     const slid = {x: at.x + tangent[0] * slide, z: at.z + tangent[1] * slide, yaw: at.yaw};
     if (!blocking(slid, list, start)) Object.assign(out, slid);
     // Rotation that would push a corner into the body is held at the safe angle.

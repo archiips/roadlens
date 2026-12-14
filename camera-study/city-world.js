@@ -2080,6 +2080,7 @@ void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = exp(-r * r *
       if (!cam.init || mode !== cam.mode || Math.hypot(x - cam.px, z - cam.pz) > 40 || t < cam.last) {
         cam.init = true; cam.yaw = yaw; cam.dist = 7; cam.prevYaw = yaw; cam.rate = 0; dt = 0; cam.mode = mode;
         cam.yawV = 0; cam.off = 0; cam.offV = 0; cam.turn = 0; cam.ax = x; cam.az = z; cam.lookYaw = yaw; cam.lookV = 0;
+        cam.lag = 0; cam.lagV = 0; cam.acc = 0; cam.prevSpd = speed;
         cam.fov = mode === "driver" ? 1.2 : 0.98;
       }
       cam.last = t; cam.px = x; cam.pz = z;
@@ -2144,6 +2145,21 @@ void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = exp(-r * r *
         }
       }
       cam.ax = x + Math.cos(cam.yaw) * cam.off; cam.az = z + Math.sin(cam.yaw) * cam.off;
+      // Along the road: the camera hangs back as the car pulls away and
+      // closes in as it brakes, on a lightly damped spring (it settles with a
+      // small overshoot, like a camera car following). Impacts jolt it.
+      if (dt > 0) {
+        const acc = (speed - (cam.prevSpd ?? speed)) / dt;
+        cam.acc = (cam.acc || 0) + (clamp(acc, -16, 9) - (cam.acc || 0)) * (1 - Math.exp(-dt * 5));
+      }
+      cam.prevSpd = speed;
+      if (rigid || s.still || !dt) { cam.lag = 0; cam.lagV = 0; }
+      else {
+        const w = 4.2, zeta = 0.62, target = clamp(cam.acc * 0.11, -1.1, 1.0);
+        cam.lagV = (cam.lagV || 0) + (w * w * (target - (cam.lag || 0)) - 2 * zeta * w * (cam.lagV || 0)) * dt;
+        cam.lag = clamp((cam.lag || 0) + cam.lagV * dt, -1.4, 1.4);
+      }
+      const jolt = rigid ? 0 : (window.cityImpact?.shake?.() || 0);
       // Anticipate bends along the selected route. Ease back to the
       // trailing shot when the driver drags or leaves the guided ride.
       let bend=0;
@@ -2164,7 +2180,8 @@ void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = exp(-r * r *
       cam.dist += (free - cam.dist) * (1 - Math.exp(-dt * (free < cam.dist ? 14 : 2.5)));
       if (dt === 0) cam.dist = free;
       const ox = Math.cos(cam.yaw) * cam.off, oz = Math.sin(cam.yaw) * cam.off;
-      const eye = [x + ox - back[0] * cam.dist, h + Math.max(0, want - cam.dist) * 0.25, z + oz - back[2] * cam.dist];
+      const dEye = cam.dist + (cam.lag || 0), jx = jolt * Math.sin(t * 61) * 0.35, jy = jolt * Math.sin(t * 47 + 1) * 0.22;
+      const eye = [x + ox - back[0] * dEye + Math.cos(cam.yaw) * jx, h + Math.max(0, want - cam.dist) * 0.25 + jy, z + oz - back[2] * dEye + Math.sin(cam.yaw) * jx];
       // Lead with the smoothed turn rate (spring velocity), not the raw
       // per-frame heading change, which jumps at each waypoint.
       const turnRate = s.still ? 0 : clamp(cam.turn || 0, -3, 3);

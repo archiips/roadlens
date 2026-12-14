@@ -290,12 +290,14 @@
       // Priority may change, but a car never earns permission to pass
       // through the driver. Sweep the proposed motion before advancing its lap.
       if(car.b.id*2+n===yieldingId){car.speed=0;reason="driver";limit=0;}
+      if(window.cityImpact?.fleet(car,dt)){car.speed=0;reason="collision";limit=0;}
       const nextTime=car.t+dt*car.speed/b.speed;
       let a=position(b,nextTime,n);
       if(distance(old,state)<8+dt*car.speed&&window.cityContact(old,a,[state],dt).contact){
         car.speed=0;reason="driver";limit=0;a=old;
       }else car.t=nextTime;
       Object.assign(a,{t:time,speed:car.speed,braking:limit<b.speed,yieldTo:reason});
+      window.cityImpact?.offset(a,car);
       cars.push(a);
     }
     return cars;
@@ -1149,7 +1151,7 @@
           guidedHold=pose.speed<.3&&guide.length?guidedHold+step:0;
         }else{
           guidedHold=0;
-          if(!intro&&!arrived)pose=window.cityContact(pose,world.drive(pose,input,step),bodies,step);
+          if(!intro&&!arrived)pose=(window.cityImpact?.resolve||window.cityContact)(pose,world.drive(pose,input,step),bodies,step);
         }
         dt-=step;
       }
