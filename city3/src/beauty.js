@@ -208,6 +208,45 @@ const SURFACE = {
       float macro = fbm(p * 0.06);
       alb = ta * vec3(0.62, 0.62, 0.66) * (0.8 + 0.4 * macro);
       float m = 0.0, y = 0.0, aw = max(fwidth(p.x) + fwidth(p.y), 0.01);
+      float lat = rv ? dx : dz, alongR = rv ? p.y : p.x, toXr = rv ? abs(dz) : abs(dx);
+      float iron = 0.0, patchK = 0.0, seal = 0.0;
+      if (rv != rh) {
+        // Utility patches: newer, darker asphalt in rectangles with sealed seams.
+        vec2 pc = vec2(floor(alongR / 7.0), floor(lat / 4.5));
+        if (hash(pc + 17.0) < 0.13) {
+          vec2 lp = vec2(fract(alongR / 7.0) * 7.0, fract(lat / 4.5) * 4.5);
+          vec2 c0 = vec2(0.4 + hash(pc + 3.0) * 2.4, 0.3 + hash(pc + 5.0) * 1.4);
+          vec2 c1 = min(c0 + vec2(1.6 + hash(pc + 9.0) * 3.2, 0.9 + hash(pc + 11.0) * 2.0), vec2(6.8, 4.3));
+          vec2 dd = min(lp - c0, c1 - lp); float e = min(dd.x, dd.y);
+          patchK = step(0.0, e);
+          seal = patchK * (1.0 - smoothstep(0.03, 0.03 + aw, e));
+          alb = mix(alb, ta * vec3(0.47, 0.47, 0.5) * (0.92 + 0.16 * macro), patchK);
+        }
+        // Tar snakes: thin glossy crack seals, only in some stretches.
+        float sn = abs(vnoise(p * 0.42 + 7.0) - 0.5);
+        seal = max(seal, (1.0 - smoothstep(0.005, 0.005 + aw * 0.3, sn)) * step(0.6, vnoise(p * 0.045 + 2.0)));
+        alb *= 1.0 - 0.6 * seal;
+        // Manhole covers in lane centres, clear of crossings.
+        float mc = floor(alongR / 26.0), mside = sign(lat), mh = hash(vec2(mc, mside + 3.0));
+        if (mh < 0.45 && toXr > 17.0) {
+          vec2 mpos = vec2((mc + 0.25 + 0.5 * hash(vec2(mc, 9.0 + mside))) * 26.0, mside * (mh < 0.22 ? 2.75 : 7.1));
+          vec2 q = vec2(alongR, lat) - mpos; float r = length(q);
+          float disc = 1.0 - smoothstep(0.34, 0.34 + aw, r);
+          float rim = band(r, 0.3, 0.345, aw);
+          float grid = step(0.5, fract(q.x * 6.0 + 0.25)) * step(0.5, fract(q.y * 6.0)) + step(0.5, fract(q.x * 6.0 + 0.75)) * step(0.5, fract(q.y * 6.0 + 0.5));
+          iron = disc;
+          alb = mix(alb, mix(vec3(0.07, 0.068, 0.065), vec3(0.13, 0.12, 0.11), grid * (1.0 - rim)) * (1.0 - 0.4 * rim), disc);
+        }
+        // Storm drain grates at the gutter.
+        float gc = fract(alongR / 38.0) * 38.0;
+        if (gc < 0.9 && toXr > 17.0) {
+          float gl = abs(lat);
+          float grate = band(gl, 9.25, 9.8, aw) * step(0.06, gc) * step(gc, 0.84);
+          float slots = step(0.5, fract(gc * 10.0));
+          iron = max(iron, grate);
+          alb = mix(alb, mix(vec3(0.02), vec3(0.11, 0.1, 0.09), slots), grate);
+        }
+      }
       if (rv != rh) {
         float a = rv ? abs(dx) : abs(dz), along = rv ? p.y : p.x, across = rv ? p.x : p.y;
         float toX = rv ? abs(dz) : abs(dx);
@@ -223,15 +262,17 @@ const SURFACE = {
       // Tyre tracks: cleaner, darker bands where wheels run.
       float lane = rv ? abs(dx) : abs(dz);
       float track = (band(lane, 1.4, 2.3, .4) + band(lane, 3.2, 4.1, .4) + band(lane, 6.0, 6.9, .4) + band(lane, 7.7, 8.6, .4)) * (rv != rh ? 1.0 : 0.0);
-      alb *= 1.0 - 0.18 * track;
-      float wear = (0.55 + 0.45 * vnoise(p * 1.7)) * (0.75 + 0.25 * td.b);
+      alb *= 1.0 - 0.18 * track * (1.0 - iron);
+      // Paint wears off where wheels run, most on the crossings.
+      float wear = (0.55 + 0.45 * vnoise(p * 1.7)) * (0.75 + 0.25 * td.b) * (1.0 - 0.45 * track * (0.6 + 0.4 * vnoise(p * 0.9)));
       alb = mix(alb, vec3(0.78), clamp(m, 0.0, 1.0) * wear);
       alb = mix(alb, vec3(0.75, 0.52, 0.08), clamp(y, 0.0, 1.0) * wear);
       rough = mix(0.62 + 0.3 * td.b, 0.45, clamp(m + y, 0.0, 1.0));
+      rough = mix(rough, 0.35, seal); rough = mix(rough, 0.48, iron); metal = 0.55 * iron;
       // Wetness: rain soaks everything, otherwise damp gutters and puddles.
       float puddle = smoothstep(0.55, 0.72, fbm(p * 0.11 + 4.0) + track * 0.12 - (rv ? smoothstep(8.0, 9.8, abs(dx)) : smoothstep(8.0, 9.8, abs(dz))) * -0.25);
       wet = clamp(max(uWeather.x * (0.65 + 0.35 * puddle), 0.03 + 0.2 * puddle * puddle) - uWeather.y * 0.1, 0.0, 1.0);
-      nW = detailNormal(nW, vec3(1.0, 0.0, 0.0), td, 0.55 * (1.0 - wet));
+      nW = detailNormal(nW, vec3(1.0, 0.0, 0.0), td, 0.55 * (1.0 - wet) * (1.0 - iron) * (1.0 - 0.4 * patchK));
       reflK = 1.0;
     } else if (inGrid) {
       vec2 tuv = p / 3.0;
@@ -1282,7 +1323,11 @@ ${kind === "leaf" ? `{
     setEnv(f.env, f.weather, f.time);
     placeCamera(f);
     // Debug: look at a sidewalk item, e.g. debug.peek = { kind: "shelter", i: 0, d: 7 }.
-    if (debug.peek && clutter.kinds?.[debug.peek.kind]?.length) {
+    if (debug.peek?.at) {
+      const [x, y, z, lx, ly, lz] = debug.peek.at;
+      camera.position.set(x, y, z); camera.lookAt(lx, ly, lz); camera.updateMatrixWorld(true);
+      f.eye = [x, y, z]; f.look = [lx, ly, lz];
+    } else if (debug.peek && clutter.kinds?.[debug.peek.kind]?.length) {
       const [x, z, dx, dz] = clutter.kinds[debug.peek.kind][debug.peek.i || 0], d = debug.peek.d || 6, a = debug.peek.a ?? 0.5;
       const ca = Math.cos(a), sa = Math.sin(a), vx = dx * ca - dz * sa, vz = dx * sa + dz * ca;
       camera.position.set(x + vx * d, 1.6, z + vz * d); camera.lookAt(x, 1.0, z); camera.updateMatrixWorld(true);

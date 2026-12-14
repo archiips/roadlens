@@ -8,6 +8,7 @@ await page.waitForFunction(() => !document.querySelector("#world")?.classList.co
 console.log("visible after", Date.now() - t0, "ms");
 await new Promise(r => setTimeout(r, 1500));
 await page.evaluate(() => document.querySelector("#start").click());
+if (process.env.PRE) await page.evaluate(process.env.PRE);
 await page.evaluate(() => { window.__ft = []; let l = performance.now(); const f = t => { window.__ft.push(t - l); l = t; if (window.__ft.length < 100000) requestAnimationFrame(f); }; requestAnimationFrame(f); });
 await page.keyboard.down("w"); await new Promise(r => setTimeout(r, 4000));
 for (let i = 0; i < 3; i++) { await page.keyboard.down("a"); await new Promise(r => setTimeout(r, 600)); await page.keyboard.up("a"); await page.keyboard.down("d"); await new Promise(r => setTimeout(r, 600)); await page.keyboard.up("d"); }

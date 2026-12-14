@@ -222,6 +222,7 @@ export function buildClutter(scene, data, atmosphere) {
     list.forEach(([x, z, dx, dz], i) => { q.setFromAxisAngle(up, Math.atan2(-dz, dx)); p.set(x, 0.15, z); m4.compose(p, q, one); im.setMatrixAt(i, m4); });
     im.castShadow = shadow; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im); return im;
   };
+  for (const m of [mat]) m.userData.clutter = true;
   place(hydrantGeometry(), mat, kinds.hydrant, true);
   place(binGeometry(), mat, kinds.bin, true);
   place(bollardGeometry(), mat, kinds.bollard, false);
@@ -230,10 +231,10 @@ export function buildClutter(scene, data, atmosphere) {
   const sh = shelterGeometry();
   place(sh.frame, mat, kinds.shelter, true);
   const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xcfe3ea, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.22, depthWrite: false });
-  atmosphere(glassMat, "shelter-glass");
+  atmosphere(glassMat, "shelter-glass"); glassMat.userData.clutter = true;
   place(sh.glass, glassMat, kinds.shelter, false);
   const adMat = new THREE.MeshStandardMaterial({ color: srgb(0xe8eef2), emissive: srgb(0xdfe9ff), emissiveIntensity: 0.6, roughness: 0.4 });
-  atmosphere(adMat, "shelter-ad");
+  atmosphere(adMat, "shelter-ad"); adMat.userData.clutter = true;
   place(sh.ad, adMat, kinds.shelter, false);
   return { adMat, kinds, counts: Object.fromEntries(Object.entries(kinds).map(([k, v]) => [k, v.length])) };
 }
