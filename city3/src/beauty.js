@@ -824,13 +824,13 @@ ${kind === "leaf" ? `{
     document.head.appendChild(tag);
   }
   function buildSensor(box) {
-    // Roof rack, smoked lidar drum with a teal band and a ceramic cap, plus
+    // Roof rack, smoked lidar drum with a blue band and a ceramic cap, plus
     // corner sensor pods; same layout as the classic observation car.
     const g = new THREE.Group(), y0 = box.max.y - 0.04, z0 = (box.min.z + box.max.z) / 2 - 0.25;
     const paint = new THREE.MeshPhysicalMaterial({ color: 0xe8eeec, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08 });
     const smoke = new THREE.MeshPhysicalMaterial({ color: 0x0a141b, roughness: 0.08, metalness: 0.2, clearcoat: 1 });
     const rack = new THREE.MeshStandardMaterial({ color: 0x1a2630, roughness: 0.55, metalness: 0.6 });
-    const teal = new THREE.MeshStandardMaterial({ color: 0x0b3d37, emissive: 0x1ad6be, emissiveIntensity: 2.2 });
+    const teal = new THREE.MeshStandardMaterial({ color: 0x0b1a3d, emissive: 0x3b7bff, emissiveIntensity: 2.2 });
     for (const [m, k] of [[paint, "paint"], [smoke, "smoke"], [rack, "rack"], [teal, "teal"]]) atmosphere(m, "sensor-" + k);
     const add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
     add(new RoundedBoxGeometry(1.0, 0.05, 0.9, 2, 0.02), rack, 0, y0 + 0.025, z0);
