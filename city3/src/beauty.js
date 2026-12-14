@@ -234,8 +234,16 @@ const SURFACE = {
       vec3 brickA = texture2D(tBrickA, wuv).rgb; vec4 brickD = texture2D(tBrickD, wuv);
       vec3 plA = texture2D(tPlasterA, wuv * 0.6).rgb; vec4 plD = texture2D(tPlasterD, wuv * 0.6);
       float isBrick = step(0.45, hseed) * step(vColor.r, vColor.g * 1.6 + 0.12) * 0.0 + step(0.62, hseed);
-      vec3 wallTex = mix(plA * 1.5, brickA * 1.9, isBrick);
+      // A third finish: cast concrete / stone for some non-brick buildings.
+      float isConc = (1.0 - isBrick) * step(0.36, hseed);
+      vec3 concA = texture2D(tConcA, wuv * 0.45).rgb;
+      vec3 wallTex = mix(mix(plA * 1.5, concA * 1.35, isConc), brickA * 1.9, isBrick);
       vec4 wallD = mix(plD, brickD, isBrick);
+      // Per-building window style: proportions, frame colour and glazing bars.
+      float st = fract(seed * 3.71), st2 = fract(seed * 5.29);
+      float wx0 = st < 0.33 ? 0.2 : st < 0.66 ? 0.3 : 0.13, wx1 = 1.0 - wx0;
+      float wy0 = st2 < 0.5 ? 0.3 : 0.24, wy1 = st2 < 0.5 ? 0.86 : 0.8;
+      vec3 trimC = st2 < 0.3 ? vec3(0.78, 0.76, 0.72) : st2 < 0.65 ? vec3(0.06, 0.065, 0.07) : vec3(0.22, 0.15, 0.1);
       vec3 wall = vColor.rgb * wallTex * (0.92 + 0.12 * hash(vec2(cell.y, seed)));
       float detailK = 1.0 - lod;
       // Cornices, sills, pilasters, street grime.
@@ -244,15 +252,18 @@ const SURFACE = {
       wall *= 1.0 + 0.08 * (1.0 - band(f.x, 0.06, 0.94, w.x)) * detailK;
       wall *= 0.7 + 0.3 * smoothstep(0.0, 3.5, P.y);
       wall *= 0.85 + 0.15 * fbm(vec2(vCityUv.x * 0.15, P.y * 0.08) + seed);   // weathering streaks
-      float win = (smoothstep(0.2 - w.x, 0.2 + w.x, f.x) - smoothstep(0.8 - w.x, 0.8 + w.x, f.x)) *
-                  (smoothstep(0.3 - w.y, 0.3 + w.y, f.y) - smoothstep(0.86 - w.y, 0.86 + w.y, f.y));
+      float win = (smoothstep(wx0 - w.x, wx0 + w.x, f.x) - smoothstep(wx1 - w.x, wx1 + w.x, f.x)) *
+                  (smoothstep(wy0 - w.y, wy0 + w.y, f.y) - smoothstep(wy1 - w.y, wy1 + w.y, f.y));
+      float tr = 0.035;
+      float winO = (smoothstep(wx0 - tr - w.x, wx0 - tr + w.x, f.x) - smoothstep(wx1 + tr - w.x, wx1 + tr + w.x, f.x)) *
+                   (smoothstep(wy0 - tr - w.y, wy0 - tr + w.y, f.y) - smoothstep(wy1 + tr * 0.5 - w.y, wy1 + tr * 0.5 + w.y, f.y));
       // The glass sits 0.22 m behind the facade: shift the opening along the
       // view ray so the jambs and the lintel soffit show at an angle.
       vec3 Tu = -T;   // direction of increasing facade u
       vec3 rdv = vec3(dot(-V, Tu), -V.y, max(dot(V, nW), 0.08));
       vec2 f2 = f + rdv.xy / rdv.z * 0.22 / vec2(sp, fh);
-      float win2 = (smoothstep(0.2 - w.x, 0.2 + w.x, f2.x) - smoothstep(0.8 - w.x, 0.8 + w.x, f2.x)) *
-                   (smoothstep(0.3 - w.y, 0.3 + w.y, f2.y) - smoothstep(0.86 - w.y, 0.86 + w.y, f2.y));
+      float win2 = (smoothstep(wx0 - w.x, wx0 + w.x, f2.x) - smoothstep(wx1 - w.x, wx1 + w.x, f2.x)) *
+                   (smoothstep(wy0 - w.y, wy0 + w.y, f2.y) - smoothstep(wy1 - w.y, wy1 + w.y, f2.y));
       float jamb = max(win - win2, 0.0) * (1.0 - lod);
       win = mix(win, win * win2, 1.0 - lod);
       float lit = step(hh, 0.1 + 0.16 * fract(seed * 7.3)) * step(1.0, cell.y);
@@ -269,8 +280,19 @@ const SURFACE = {
         wall = mix(wall * 0.8, signC, signB * 0.85);
         emis += signC * signB * 1.6 * step(0.5, sh2) * mix(.15, 1.0, uEnv.w);
       }
+      // Glazing bars: a centre mullion on wide windows, a transom on some.
+      float bars = 0.0;
+      if (!(shops && vCityUv.y < 4.9)) {
+        float bw = 0.012 / sp, bwy = 0.012 / fh;
+        float midx = (wx0 + wx1) * 0.5;
+        bars = max(st < 0.66 || st > 0.9 ? 1.0 - smoothstep(bw, bw + w.x, abs(f2.x - midx)) : 0.0,
+                   st2 > 0.4 ? 1.0 - smoothstep(bwy, bwy + w.y, abs(f2.y - mix(wy0, wy1, 0.68))) : 0.0);
+        bars *= win * detailK;
+        wall = mix(wall, trimC * (0.8 + 0.2 * wallTex.g), max(winO - win, 0.0) * detailK * 0.9);
+      }
       win = mix(win, 0.35, lod);
       alb = mix(wall, vec3(0.012, 0.014, 0.018), win);
+      alb = mix(alb, trimC, bars);
       alb = mix(alb, wall * 0.6, jamb);
       rough = mix(0.55 + 0.4 * wallD.b, 0.03, win);
       metal = 0.0;
@@ -293,7 +315,8 @@ const SURFACE = {
       emis += inside * win * (1.0 - lod * 0.5) + office * lit * night * 0.25 * lod * win;
       nW = detailNormal(nW, T, wallD, 0.9 * (1.0 - win) * detailK);
       wet = uWeather.x * 0.25 * (1.0 - win);
-      glassK = win;
+      emis *= 1.0 - bars;
+      glassK = win * (1.0 - bars);
     }
   `,
   // Glass curtain walls on towers.
