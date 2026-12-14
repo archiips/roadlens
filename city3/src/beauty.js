@@ -51,7 +51,7 @@ vec3 haze(vec3 d){
   c = mix(c, mix(mist+vec3(.31,.114,.048)*glow*low, mistDay, uEnv.x), uWeather.y*.93);
   return c * (1.0 + uEnv.x * 0.55 * (1.0 - 0.7 * max(uWeather.x, uWeather.y)));
 }
-float fogAmount(vec3 P, vec3 cam){ float d = max(length(P - cam) - 5.0 - uWeather.y * 3.0, 0.0); float k = 0.0011 + uWeather.x * 0.0034 + uWeather.y * 0.0118;
+float fogAmount(vec3 P, vec3 cam){ float d = max(length(P - cam) - 5.0 - uWeather.y * 3.0, 0.0); float k = (0.0011 + uWeather.x * 0.0034) * mix(1.0, 0.6, uEnv.x * (1.0 - uWeather.x)) + uWeather.y * 0.0118;
   return clamp(1.0 - exp(-d * k * exp(-max(P.y, 0.0) * (0.005 + uWeather.y * 0.012))), 0.0, 1.0); }
 const vec3 LAMPC = vec3(1.0, .55, .24);
 float lampD, lampS;
@@ -240,6 +240,15 @@ const SURFACE = {
       wall *= 0.85 + 0.15 * fbm(vec2(vCityUv.x * 0.15, P.y * 0.08) + seed);   // weathering streaks
       float win = (smoothstep(0.2 - w.x, 0.2 + w.x, f.x) - smoothstep(0.8 - w.x, 0.8 + w.x, f.x)) *
                   (smoothstep(0.3 - w.y, 0.3 + w.y, f.y) - smoothstep(0.86 - w.y, 0.86 + w.y, f.y));
+      // The glass sits 0.22 m behind the facade: shift the opening along the
+      // view ray so the jambs and the lintel soffit show at an angle.
+      vec3 Tu = -T;   // direction of increasing facade u
+      vec3 rdv = vec3(dot(-V, Tu), -V.y, max(dot(V, nW), 0.08));
+      vec2 f2 = f + rdv.xy / rdv.z * 0.22 / vec2(sp, fh);
+      float win2 = (smoothstep(0.2 - w.x, 0.2 + w.x, f2.x) - smoothstep(0.8 - w.x, 0.8 + w.x, f2.x)) *
+                   (smoothstep(0.3 - w.y, 0.3 + w.y, f2.y) - smoothstep(0.86 - w.y, 0.86 + w.y, f2.y));
+      float jamb = max(win - win2, 0.0) * (1.0 - lod);
+      win = mix(win, win * win2, 1.0 - lod);
       float lit = step(hh, 0.1 + 0.16 * fract(seed * 7.3)) * step(1.0, cell.y);
       vec3 office = mix(vec3(1.0, .58, .26), vec3(.55, .78, 1.0), step(.6, hash(vec2(cell.y, seed))));
       float blind = mix(.25, 1., smoothstep(.12, .3, f.y)) * (.65 + .35 * step(fract(g.y * 14.), .78));
@@ -248,7 +257,7 @@ const SURFACE = {
         float shopWin = (smoothstep(0.08 - sw, 0.08 + sw, sx) - smoothstep(0.92 - sw, 0.92 + sw, sx)) * band(vCityUv.y, 0.6, 3.3, 0.03);
         float signB = band(vCityUv.y, 3.7, 4.5, 0.03) * (smoothstep(0.1, 0.12, sx) - smoothstep(0.88, 0.9, sx));
         float sh2 = hash(vec2(floor(vCityUv.x / (sp * 2.0)), seed * 17.0));
-        win = shopWin; lit = step(0.3, sh2) * (0.6 + 0.4 * fract(vCityUv.x * 0.37 + sh2 * 5.0));
+        jamb = 0.0; win = shopWin; lit = step(0.3, sh2) * (0.6 + 0.4 * fract(vCityUv.x * 0.37 + sh2 * 5.0));
         office = mix(vec3(1.0, .72, .45), vec3(.9, .95, 1.0), step(.7, sh2)); blind = 1.0;
         vec3 signC = mix(mix(vec3(0.6, 0.06, 0.04), vec3(0.03, 0.25, 0.2), step(0.6, sh2)), vec3(0.08, 0.1, 0.25), step(0.85, sh2));
         wall = mix(wall * 0.8, signC, signB * 0.85);
@@ -256,12 +265,13 @@ const SURFACE = {
       }
       win = mix(win, 0.35, lod);
       alb = mix(wall, vec3(0.012, 0.014, 0.018), win);
+      alb = mix(alb, wall * 0.6, jamb);
       rough = mix(0.55 + 0.4 * wallD.b, 0.03, win);
       metal = 0.0;
       spec = mix(0.5, 1.0, win);
       // Rooms behind the glass, in metres. Shops are deeper and taller.
       vec3 Bv = vec3(0.0, 1.0, 0.0);
-      vec3 rd = vec3(dot(-V, T), dot(-V, Bv), max(dot(V, nW), 0.05));
+      vec3 rd = vec3(dot(-V, Tu), dot(-V, Bv), max(dot(V, nW), 0.05));
       vec2 rsize = shops && vCityUv.y < 4.9 ? vec2(sp * 2.0, 4.6) : vec2(sp, fh);
       vec2 rpos = shops && vCityUv.y < 4.9 ? vec2(fract(vCityUv.x / (sp * 2.0)) * sp * 2.0, vCityUv.y) : vec2(f.x * sp, f.y * fh);
       float cl;
@@ -419,7 +429,13 @@ float cityRough, cityMetal, cityWet, cityReflK, cityFogK, cityGlass, cityTrans; 
     vec4 rc = uReflMat * vec4(P.x, 0.0, P.z, 1.0);
     vec2 ruv = rc.xy / rc.w + N.xz * (0.035 + cityRough * 0.05) * vec2(1.0, 1.0);
     float lod = cityRough * 6.0;
-    vec3 refl = textureLod(uRefl, ruv, lod).rgb;
+    // Vertical streaks, as rain-soaked asphalt stretches lights toward the viewer.
+    vec3 refl = vec3(0.0); float wsum = 0.0;
+    for (int k = -3; k <= 3; k++) {
+      float o = float(k) * (0.006 + cityRough * 0.02), wk = exp(-float(k * k) * 0.22);
+      refl += textureLod(uRefl, ruv + vec2(0.0, o), lod * 0.55).rgb * wk; wsum += wk;
+    }
+    refl /= wsum;
     float fr = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
     float edge = smoothstep(0.0, 0.04, ruv.x) * smoothstep(1.0, 0.96, ruv.x) * smoothstep(0.0, 0.04, ruv.y) * smoothstep(1.0, 0.96, ruv.y);
     outgoingLight = mix(outgoingLight, refl, clamp(fr * 0.75 + 0.25, 0.0, 1.0) * cityWet * edge * (1.0 - cityRough * 0.6));
@@ -566,6 +582,53 @@ ${kind === "leaf" ? `{
     data.allIdx = keep.subarray(0, o);
   }
   const trees = data.trees && data.trees.length ? buildTrees(scene, data.trees, atmosphere) : null;
+  buildRooftops();
+  // Rooftop equipment on flat roofs: AC units, water tanks, vents.
+  function buildRooftops() {
+    const A = data.all, I = data.allIdx, spots = { ac: [], tank: [], vent: [] };
+    let seed = 99173; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (const c of data.chunks) {
+      if (c.cls !== "W" && c.cls !== "C") continue;
+      for (let k = c.first; k < c.first + c.count; k += 3) {
+        const a = I[k] * STRIDE, b = I[k + 1] * STRIDE, d = I[k + 2] * STRIDE;
+        if (A[a + 4] < 0.95 || A[a + 1] < 7 || Math.abs(A[a + 1] - A[b + 1]) > 0.01 || Math.abs(A[a + 1] - A[d + 1]) > 0.01) continue;
+        const ux = A[b] - A[a], uz = A[b + 2] - A[a + 2], vx = A[d] - A[a], vz = A[d + 2] - A[a + 2];
+        const area = Math.abs(ux * vz - uz * vx) / 2;
+        if (area < 35) continue;
+        let n = Math.floor(area / 70) + (r() < 0.6 ? 1 : 0);
+        n = Math.min(n, 6);
+        for (let i = 0; i < n; i++) {
+          let p = r(), q = r(); if (p + q > 1) { p = 1 - p; q = 1 - q; }
+          const cx = (A[a] + A[b] + A[d]) / 3, cz = (A[a + 2] + A[b + 2] + A[d + 2]) / 3;
+          const x = A[a] + ux * p + vx * q, z = A[a + 2] + uz * p + vz * q;
+          const px = cx + (x - cx) * 0.7, pz = cz + (z - cz) * 0.7, y = A[a + 1];
+          const kind = r(), rot = Math.floor(r() * 4) * Math.PI / 2;
+          (kind < 0.55 ? spots.ac : kind < 0.75 && area > 80 ? spots.tank : spots.vent).push([px, y, pz, rot, 0.8 + r() * 0.5]);
+        }
+      }
+    }
+    const srgb = h => new THREE.Color().setHex(h, THREE.SRGBColorSpace);
+    const metal = new THREE.MeshStandardMaterial({ color: srgb(0x9aa0a4), roughness: 0.45, metalness: 0.7 });
+    const wood = new THREE.MeshStandardMaterial({ color: srgb(0x5a4030), roughness: 0.85 });
+    const dark = new THREE.MeshStandardMaterial({ color: srgb(0x2a2c30), roughness: 0.6, metalness: 0.4 });
+    atmosphere(metal, "roof-metal"); atmosphere(wood, "roof-wood"); atmosphere(dark, "roof-dark");
+    const parts = {
+      ac: [[new THREE.BoxGeometry(1.7, 1.1, 1.2).translate(0, 0.55, 0), metal], [new THREE.CylinderGeometry(0.42, 0.42, 0.06, 20).translate(0, 1.12, 0), dark]],
+      tank: [[new THREE.CylinderGeometry(1.25, 1.25, 2.2, 24).translate(0, 3.0, 0), wood], [new THREE.ConeGeometry(1.35, 0.8, 24).translate(0, 4.5, 0), dark],
+        ...[[-0.8, -0.8], [0.8, -0.8], [-0.8, 0.8], [0.8, 0.8]].map(([x, z]) => [new THREE.BoxGeometry(0.14, 1.9, 0.14).translate(x, 0.95, z), dark])],
+      vent: [[new THREE.CylinderGeometry(0.22, 0.22, 1.4, 12).translate(0, 0.7, 0), metal], [new THREE.CylinderGeometry(0.36, 0.3, 0.2, 12).translate(0, 1.45, 0), dark],
+        [new THREE.BoxGeometry(0.9, 0.5, 0.9).translate(1.2, 0.25, 0.4), metal]]
+    };
+    const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), sv = new THREE.Vector3(), pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    for (const [kind, list] of Object.entries(spots)) {
+      if (!list.length) continue;
+      for (const [geo, mat] of parts[kind]) {
+        const im = new THREE.InstancedMesh(geo, mat, list.length);
+        list.forEach(([x, y, z, rot, s], j) => { qq.setFromAxisAngle(up, rot); sv.set(s, s, s); pv.set(x, y, z); m4.compose(pv, qq, sv); im.setMatrixAt(j, m4); });
+        im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im);
+      }
+    }
+  }
 
   // Static city: one shared buffer, one mesh per chunk for culling.
   const statGeoBase = interleaved(data.all, data.allIdx);
