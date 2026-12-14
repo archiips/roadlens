@@ -107,6 +107,48 @@ vec3 roomInterior(vec2 pos, vec3 dir, vec2 size, float depth, float seed, out fl
   c *= 0.55 + 0.45 * smoothstep(depth, 0.0, h.z);   // darker at the back
   return c;
 }
+// Shop interior: shelving along the walls with goods, a tiled floor, a dark
+// ceiling with light strips, and a display table that parallaxes in front.
+vec3 shopInterior(vec2 pos, vec3 dir, vec2 size, float depth, float seed, out float ceilLight){
+  vec3 o = vec3(pos, 0.0);
+  vec3 tq = (vec3(dir.x > 0.0 ? size.x : 0.0, dir.y > 0.0 ? size.y : 0.0, depth) - o) / dir;
+  float tt = min(min(tq.x, tq.y), tq.z);
+  vec3 h = o + dir * tt;
+  float s1 = hash(vec2(seed, 5.3)), s2 = hash(vec2(seed, 1.9));
+  vec3 wallC = mix(vec3(.75, .72, .66), vec3(.18, .19, .21), step(.6, s1));
+  vec3 c; ceilLight = 0.0;
+  // Shelves on the back and side walls: boards every 0.45 m, goods between.
+  float along = tt == tq.z ? h.x : h.z;
+  float shelf = step(h.y, 2.3) * step(0.15, h.y);
+  float board = step(fract(h.y / 0.45), 0.09);
+  vec2 item = vec2(floor(along / (0.18 + 0.2 * s2)), floor(h.y / 0.45));
+  float ih = hash(item + seed);
+  float gap = step(0.18, fract(along / (0.18 + 0.2 * s2))) * step(fract(h.y / 0.45), 0.35 + 0.5 * ih) * step(0.12, ih);
+  vec3 goods = 0.06 + 0.42 * vec3(hash(item + 1.3 + seed), hash(item + 7.1), hash(item + 3.9 + seed)) * mix(0.3, 1.0, ih);
+  goods = mix(goods, vec3(dot(goods, vec3(.33))), 0.5);
+  if (tt == tq.y) {
+    if (dir.y > 0.0) {
+      c = vec3(.1, .1, .11);
+      float strip = step(abs(fract(h.z / 2.2) - 0.5), 0.06) * step(abs(h.x - size.x * 0.5), size.x * 0.38);
+      c += vec3(2.2) * strip; ceilLight = 0.6 + 0.4 * strip;
+    } else {
+      vec2 tl = floor(h.xz / 0.6);
+      c = mix(vec3(.38, .37, .35), vec3(.2, .15, .1), step(.5, s2)) * (0.85 + 0.15 * step(0.5, fract((tl.x + tl.y) * 0.5)));
+    }
+  } else {
+    c = wallC * 0.7;
+    vec3 back = mix(vec3(.05, .045, .04), goods, gap);
+    c = mix(c, mix(vec3(.16, .13, .1), back, 1.0 - board), shelf * (tt == tq.z ? 1.0 : step(0.45, s1)));
+  }
+  // Display table in the middle of the shop.
+  float tz = depth * (0.35 + 0.2 * s1), td = (tz - o.z) / dir.z;
+  vec3 hp = o + dir * td;
+  if (td > 0.0 && td < tt && hp.y < 0.95 && abs(hp.x - size.x * (0.35 + 0.3 * s2)) < size.x * 0.22) {
+    c = hp.y > 0.85 ? goods * 0.9 : vec3(.07, .06, .05); tt = td; h = hp;
+  }
+  c *= 0.5 + 0.5 * smoothstep(depth, 0.0, h.z);
+  return c;
+}
 // World-space detail normal from a packed (xy normal, roughness) texture.
 vec3 detailNormal(vec3 N, vec3 T, vec4 d, float k){
   vec2 xy = (d.xy * 2.0 - 1.0) * k;
@@ -259,6 +301,7 @@ const SURFACE = {
       wall *= 1.0 + 0.08 * (1.0 - band(f.x, 0.06, 0.94, w.x)) * detailK;
       wall *= 0.7 + 0.3 * smoothstep(0.0, 3.5, P.y);
       wall *= 0.85 + 0.15 * fbm(vec2(vCityUv.x * 0.15, P.y * 0.08) + seed);   // weathering streaks
+      float shopFrame = 0.0;
       float win = (smoothstep(wx0 - w.x, wx0 + w.x, f.x) - smoothstep(wx1 - w.x, wx1 + w.x, f.x)) *
                   (smoothstep(wy0 - w.y, wy0 + w.y, f.y) - smoothstep(wy1 - w.y, wy1 + w.y, f.y));
       float tr = 0.035;
@@ -281,6 +324,12 @@ const SURFACE = {
         float shopWin = (smoothstep(0.08 - sw, 0.08 + sw, sx) - smoothstep(0.92 - sw, 0.92 + sw, sx)) * band(vCityUv.y, 0.6, 3.3, 0.03);
         float signB = band(vCityUv.y, 3.7, 4.5, 0.03) * (smoothstep(0.1, 0.12, sx) - smoothstep(0.88, 0.9, sx));
         float sh2 = hash(vec2(floor(vCityUv.x / (sp * 2.0)), seed * 17.0));
+        // Shopfront frame: mullions about every 1.6 m and a transom bar.
+        float bayW = sp * 2.0 * 0.84, np = max(1.0, floor(bayW / 1.6 + 0.5));
+        float pu = (sx - 0.08) / 0.84 * np, pw = fwidth(pu);
+        float mull = 1.0 - smoothstep(0.035 * np / bayW * 1.6, 0.035 * np / bayW * 1.6 + pw, abs(fract(pu + 0.5) - 0.5));
+        float transom = band(vCityUv.y, 2.62, 2.7, 0.02);
+        shopFrame = max(mull, transom) * shopWin * (1.0 - lod);
         jamb = 0.0; win = shopWin; lit = step(0.3, sh2) * (0.6 + 0.4 * fract(vCityUv.x * 0.37 + sh2 * 5.0));
         office = mix(vec3(1.0, .72, .45), vec3(.9, .95, 1.0), step(.7, sh2)); blind = 1.0;
         vec3 signC = mix(mix(vec3(0.6, 0.06, 0.04), vec3(0.03, 0.25, 0.2), step(0.6, sh2)), vec3(0.08, 0.1, 0.25), step(0.85, sh2));
@@ -288,7 +337,7 @@ const SURFACE = {
         emis += signC * signB * 1.6 * step(0.5, sh2) * mix(.15, 1.0, uEnv.w);
       }
       // Glazing bars: a centre mullion on wide windows, a transom on some.
-      float bars = 0.0;
+      float bars = shopFrame;
       if (!(shops && vCityUv.y < 4.9)) {
         float bw = 0.012 / sp, bwy = 0.012 / fh;
         float midx = (wx0 + wx1) * 0.5;
@@ -299,23 +348,28 @@ const SURFACE = {
       }
       win = mix(win, 0.35, lod);
       alb = mix(wall, vec3(0.012, 0.014, 0.018), win);
-      alb = mix(alb, trimC, bars);
+      alb = mix(alb, shopFrame > 0.0 ? vec3(0.05, 0.055, 0.06) : trimC, bars);
       alb = mix(alb, wall * 0.6, jamb);
       rough = mix(0.55 + 0.4 * wallD.b, 0.03, win);
       metal = 0.0;
-      spec = mix(0.5, 1.0, win);
+      // Low glass mostly mirrors the dark street across the way, not the sky
+      // (the probe only holds the sky): damp its grazing reflection.
+      spec = mix(0.5, (shops && vCityUv.y < 4.9) ? 0.3 : mix(0.3, 1.0, smoothstep(5.0, 30.0, P.y)), win);
       // Rooms behind the glass, in metres. Shops are deeper and taller.
       vec3 Bv = vec3(0.0, 1.0, 0.0);
       vec3 rd = vec3(dot(-V, Tu), dot(-V, Bv), max(dot(V, nW), 0.05));
       vec2 rsize = shops && vCityUv.y < 4.9 ? vec2(sp * 2.0, 4.6) : vec2(sp, fh);
       vec2 rpos = shops && vCityUv.y < 4.9 ? vec2(fract(vCityUv.x / (sp * 2.0)) * sp * 2.0, vCityUv.y) : vec2(f.x * sp, f.y * fh);
       float cl;
-      vec3 room = roomInterior(rpos, normalize(rd), rsize, shops && vCityUv.y < 4.9 ? 7.0 : 4.5, hh * 91.0 + seed, cl);
+      vec3 room = (shops && vCityUv.y < 4.9)
+        ? shopInterior(rpos, normalize(rd), rsize, 7.0, floor(vCityUv.x / (sp * 2.0)) * 13.1 + seed, cl)
+        : roomInterior(rpos, normalize(rd), rsize, 4.5, hh * 91.0 + seed, cl);
       float night = mix(.05, 1.0, uEnv.w);
       // Unlit rooms only see daylight through the window; lit rooms glow warm.
       vec3 dayIn = room * (uAmbTop * 0.35 + uSunC * 0.04);
       vec3 lampIn = room * office * (0.35 + cl * 1.4) * (.6 + hh * .8);
-      vec3 inside = dayIn + lampIn * lit * night * (shops ? 0.55 : 1.0);
+      bool shopRow = shops && vCityUv.y < 4.9;
+      vec3 inside = dayIn + lampIn * lit * (shopRow ? max(night, 0.55) * 0.6 : night);
       // Curtains or blinds on some windows.
       float curtain = step(0.72, hash(cell + seed * 3.1)) * (1.0 - smoothstep(0.45, 0.5, abs(f.x - 0.5) + (1.0 - f.y) * 0.1));
       inside = mix(inside, office * (0.06 + 0.5 * lit * night) * vec3(1.0, 0.9, 0.8) * blind, curtain * 0.85 * (shops ? 0.0 : 1.0));
@@ -438,7 +492,7 @@ ${COMMON}
 uniform sampler2D tAsphaltA, tAsphaltD, tPaverA, tPaverD, tBrickA, tBrickD, tPlasterA, tPlasterD, tConcA;
 uniform sampler2D uRefl; uniform mat4 uReflMat; uniform float uReflOn; uniform vec4 uEgo;
 flat varying vec4 vMat; varying vec3 vWPos; varying vec3 vWNor; varying vec2 vCityUv; varying float vModelY;
-float cityRough, cityMetal, cityWet, cityReflK, cityFogK, cityGlass, cityTrans; vec3 cityEmis, cityNormal, cityAlb;`)
+float cityRough, cityMetal, cityWet, cityReflK, cityFogK, cityGlass, cityTrans, citySpec; vec3 cityEmis, cityNormal, cityAlb;`)
       .replace("#include <color_fragment>", `#include <color_fragment>
 {
   int t = int(vMat.x + 0.5);
@@ -450,12 +504,14 @@ float cityRough, cityMetal, cityWet, cityReflK, cityFogK, cityGlass, cityTrans; 
   // Rain darkens porous surfaces and makes them glossy.
   alb *= 1.0 - wet * 0.45 * (1.0 - glassK);
   rough = mix(rough, 0.06, wet * 0.9);
-  cityRough = rough; cityMetal = metal; cityWet = wet; cityReflK = reflK; cityFogK = fogK; cityGlass = glassK; cityTrans = transK;
+  cityRough = rough; cityMetal = metal; cityWet = wet; cityReflK = reflK; cityFogK = fogK; cityGlass = glassK; cityTrans = transK; citySpec = spec;
   cityEmis = emis; cityNormal = nW; cityAlb = alb;
   diffuseColor.rgb = alb;
 }`)
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = cityRough;")
       .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = cityMetal;")
+      // spec scales dielectric reflectance (0.5 = the usual 4 %; 1.0 brighter).
+      .replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\n{ float sk = mix(clamp(citySpec * 2.0, 0.0, 2.0), 1.0, cityMetal); material.specularColor *= sk; material.specularF90 = min(material.specularF90 * sk, 1.0); }")
       .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(cityNormal, 0.0)).xyz);")
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance = cityEmis;")
       .replace("#include <opaque_fragment>", `
