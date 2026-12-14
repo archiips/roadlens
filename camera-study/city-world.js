@@ -292,7 +292,7 @@
   // ---------- city ----------
   function downtown(x, z) { return Math.exp(-((Math.hypot(x - 210, z + 200) / 230) ** 2)); }
   function buildCity() {
-    const B = Builder(true), G = Builder(false), P = [], r = rng(20261213);
+    const B = Builder(true), G = Builder(false), P = [], TREES = [], PARKED = [], r = rng(20261213);
     const pick = a => a[Math.floor(r() * a.length)];
     const pt = (x, y, z, c, s, blink = 0) => P.push(x, y, z, c[0], c[1], c[2], s, blink);
     const LAMP = [1.0, 0.62, 0.3];
@@ -315,7 +315,10 @@
       // comes from a private stream seeded here.
       const q = rng(Math.floor(r() * 2147483647) + 1);
       for (let i = 0; i < 101; i++) r();
-      B.at(x, z).color(PAL.trunk).mat(0);
+      // Recorded for the realistic renderer, which replaces these meshes
+      // (material w = -7 marks them) with its own trees at the same spots.
+      TREES.push(x, z, s, kind || 0);
+      B.at(x, z).color(PAL.trunk).mat(0, 0, 0, -7);
       const lean = (q() - 0.5) * 0.3 * s, la = q() * 6.283, tx = x + Math.cos(la) * lean, tz = z + Math.sin(la) * lean;
       B.frustum(B.circle(x, z, 0.32 * s, 7), 0.15, B.circle(x, z, 0.2 * s, 7), 0.6 * s, false);
       B.frustum(B.circle(x, z, 0.2 * s, 7), 0.6 * s, B.circle(tx, tz, 0.12 * s, 7), 2.8 * s, false);
@@ -331,7 +334,7 @@
       }
       // Crown: overlapping smooth clusters at the branch ends, a core mass and
       // a leader on top give an irregular, natural silhouette.
-      B.color(kind === 1 ? PAL.autumn[Math.floor(q() * PAL.autumn.length)] : PAL.leaf[Math.floor(q() * PAL.leaf.length)]).mat(7);
+      B.color(kind === 1 ? PAL.autumn[Math.floor(q() * PAL.autumn.length)] : PAL.leaf[Math.floor(q() * PAL.leaf.length)]).mat(7, 0, 0, -7);
       B.blob(tx, 4.15 * s, tz, 1.4 * s, 1.1 * s, 1.4 * s, q, true);
       for (const t of tips) B.blob(t[0], t[1] + 0.35 * s, t[2], (0.9 + q() * 0.35) * s, (0.78 + q() * 0.25) * s, (0.9 + q() * 0.35) * s, q, true);
       B.blob(tx + (q() - 0.5) * 0.6 * s, (5.0 + q() * 0.4) * s, tz + (q() - 0.5) * 0.6 * s, 1.0 * s, 0.9 * s, 1.0 * s, q, true);
@@ -923,13 +926,15 @@
     // Station Ave opening approach (x=-240, z 250-360): lit storefront trims and
     // parked cars on kerbs away from the route lane and the study sightlines.
     const parked = (x, z, dir, paint) => {
-      B.at(x, z).color(C(0x101215)).mat(0);
+      // The realistic renderer swaps these (w = -7) for full sedans.
+      PARKED.push(x, z, dir > 0 ? Math.PI : 0, pk % 6);
+      B.at(x, z).color(C(0x101215)).mat(0, 0, 0, -7);
       for (const ax of [-1.35, 1.35]) for (const sx of [-0.82, 0.82]) B.box(x + sx - 0.12, 0, z + ax - 0.33, x + sx + 0.12, 0.66, z + ax + 0.33);
-      B.color(paint).mat(8).box(x - 0.88, 0.3, z - 2.2, x + 0.88, 0.86, z + 2.2);
+      B.color(paint).mat(8, 0, 0, -7).box(x - 0.88, 0.3, z - 2.2, x + 0.88, 0.86, z + 2.2);
       const f = dir, cab = (a, b) => [[x - 0.82, z + a], [x + 0.82, z + a], [x + 0.82, z + b], [x - 0.82, z + b]];
-      B.color(C(0x0a0e13)).mat(9).frustum(cab(-1.6 * f, 1.15 * f), 0.86, [[x - 0.66, z - 0.9 * f], [x + 0.66, z - 0.9 * f], [x + 0.66, z + 0.35 * f], [x - 0.66, z + 0.35 * f]], 1.36, false);
-      B.color(paint).mat(8).flat(x - 0.66, Math.min(z - 0.9 * f, z + 0.35 * f), x + 0.66, Math.max(z - 0.9 * f, z + 0.35 * f), 1.36);
-      B.color([0.35, 0.03, 0.02]).mat(5, 1).box(x - 0.8, 0.62, z - 2.22 * f - 0.02, x + 0.8, 0.7, z - 2.22 * f + 0.02, 0);
+      B.color(C(0x0a0e13)).mat(9, 0, 0, -7).frustum(cab(-1.6 * f, 1.15 * f), 0.86, [[x - 0.66, z - 0.9 * f], [x + 0.66, z - 0.9 * f], [x + 0.66, z + 0.35 * f], [x - 0.66, z + 0.35 * f]], 1.36, false);
+      B.color(paint).mat(8, 0, 0, -7).flat(x - 0.66, Math.min(z - 0.9 * f, z + 0.35 * f), x + 0.66, Math.max(z - 0.9 * f, z + 0.35 * f), 1.36);
+      B.color([0.35, 0.03, 0.02]).mat(5, 1, 0, -7).box(x - 0.8, 0.62, z - 2.22 * f - 0.02, x + 0.8, 0.7, z - 2.22 * f + 0.02, 0);
     };
     const parkedPaint = [0x2b3440, 0x5b1a1e, 0x8d9296, 0x1d2a24, 0x40372c, 0x14181f].map(C);
     let pk = 0;
@@ -947,7 +952,7 @@
     }
     observatory(10, -470);
     wharf(370, 10);
-    return { B, G, points: P };
+    return { B, G, points: P, trees: TREES, parked: PARKED };
   }
 
   const WHEEL = { x: 452, y: 32, z: 52, r: 26, n: 16 };
@@ -1899,7 +1904,7 @@ void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = exp(-r * r *
         carHi.forEach((m, k) => sets["carHi" + k] = m); carLow.forEach((m, k) => sets["carLow" + k] = m);
         for (const [k, list] of Object.entries(sets)) list.id = k;
         beauty = window.createCityBeauty(under, {
-          all, allIdx, chunks, points: city.points, grid: GRID, landmarks: LANDMARKS, wheel: WHEEL,
+          all, allIdx, chunks, points: city.points, trees: city.trees, parked: city.parked, grid: GRID, landmarks: LANDMARKS, wheel: WHEEL,
           sets: Object.fromEntries(Object.entries(sets).map(([k, list]) => [k, list.map(m => ({ v: new Float32Array(m.raw.v), i: new Uint32Array(m.raw.i), cls: m.cls }))]))
         });
         canvas.classList.add("overlay");

@@ -18,6 +18,8 @@ import {
 } from "postprocessing";
 import { N8AOPostPass } from "n8ao";
 import TEX from "./textures.js";
+import { buildTrees } from "./trees.js";
+import { buildTruck } from "./truck.js";
 
 const STRIDE = 15;
 
@@ -41,13 +43,13 @@ vec3 haze(vec3 d){
   c = mix(c, day, uEnv.x);
   float low = exp(-max(h, 0.0) * 5.0);
   float g = dot(uSkyHor * 0.45 + uSkyZen * 0.35 + uAmbTop * 0.2, vec3(0.333));
-  vec3 rainC = mix(vec3(.026,.034,.046) * (.55 + .45 * low), vec3(g) * vec3(.9, .95, 1.05) * (.8 + .25 * low), uEnv.x);
+  vec3 rainC = mix(vec3(.026,.034,.046) * (.55 + .45 * low), vec3(g) * vec3(.82, .88, 1.0) * (.6 + .2 * low), uEnv.x);
   c = mix(c, rainC, uWeather.x * mix(.6, .85, uEnv.x));
   float glow = pow(max(dot(d,normalize(vec3(.14,.08,-1.))),0.),8.) * (1.0 - uEnv.x);
   vec3 mist = mix(vec3(.032,.061,.107),vec3(.16,.101,.087),low);
   vec3 mistDay = vec3(g * 1.05) * vec3(1.0, .98, .95) * (.85 + .2 * low) + uSkyGlow * pow(sd, 4.0) * .25;
   c = mix(c, mix(mist+vec3(.31,.114,.048)*glow*low, mistDay, uEnv.x), uWeather.y*.93);
-  return c;
+  return c * (1.0 + uEnv.x * 0.55 * (1.0 - 0.7 * max(uWeather.x, uWeather.y)));
 }
 float fogAmount(vec3 P, vec3 cam){ float d = max(length(P - cam) - 5.0 - uWeather.y * 3.0, 0.0); float k = 0.0011 + uWeather.x * 0.0034 + uWeather.y * 0.0118;
   return clamp(1.0 - exp(-d * k * exp(-max(P.y, 0.0) * (0.005 + uWeather.y * 0.012))), 0.0, 1.0); }
@@ -506,10 +508,70 @@ function createCityBeauty(canvas, data) {
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06; sun.shadow.radius = 2;
   scene.add(sun); scene.add(sun.target);
 
+  // Fog, street lamps, wind and exposure for materials that are not city
+  // classes (trees, props).
+  function atmosphere(mat, kind) {
+    mat.customProgramCacheKey = () => "atmo-" + kind;
+    mat.onBeforeCompile = shader => {
+      Object.assign(shader.uniforms, U);
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nuniform float uTime; varying vec3 vAWPos, vAWNor;")
+        .replace("#include <begin_vertex>", `#include <begin_vertex>
+${kind === "leaf" ? `{
+  vec2 ph = vec2(0.0);
+#ifdef USE_INSTANCING
+  ph = instanceMatrix[3].xz;
+#endif
+  float sway = max(position.y - 2.0, 0.0) * 0.022;
+  transformed.x += sin(uTime * 1.3 + ph.x * 0.31 + position.y * 0.6) * sway;
+  transformed.z += cos(uTime * 1.1 + ph.y * 0.27 + position.x * 0.8) * sway * 0.7;
+  transformed += normal * sin(uTime * 3.1 + dot(position, vec3(3.1, 1.7, 2.3))) * 0.025;
+}` : ""}`)
+        .replace("#include <fog_vertex>", `#include <fog_vertex>
+{ vec4 aw = vec4(transformed, 1.0); vec3 an = objectNormal;
+#ifdef USE_INSTANCING
+  aw = instanceMatrix * aw; an = mat3(instanceMatrix) * an;
+#endif
+  aw = modelMatrix * aw; vAWPos = aw.xyz; vAWNor = normalize(mat3(modelMatrix) * an); }`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\n" + COMMON + "\nvarying vec3 vAWPos, vAWNor;")
+        .replace("#include <opaque_fragment>", `{
+  vec3 P = vAWPos, V = normalize(cameraPosition - P), N = normalize(vAWNor);
+  streetLamps(P, N, V, 8.0);
+  outgoingLight += diffuseColor.rgb * LAMPC * lampD * 2.2;
+  ${kind === "leaf" ? `float back = pow(max(dot(-V, uSun), 0.0), 3.0);
+  outgoingLight += diffuseColor.rgb * vec3(1.0, 0.9, 0.5) * uSunC * back * 0.35;
+  outgoingLight += diffuseColor.rgb * LAMPC * lampD * 0.9 * smoothstep(0.3, -0.6, N.y);` : ""}
+  outgoingLight = mix(outgoingLight, haze(-V), fogAmount(P, cameraPosition));
+  outgoingLight *= uExpo;
+}
+#include <opaque_fragment>`);
+    };
+  }
+
+  // Drop the classic trees (material w = -7); real ones replace them below.
+  {
+    const A = data.all, I = data.allIdx, keep = new Uint32Array(I.length);
+    let o = 0;
+    data.chunks = data.chunks.map(c => Object.assign({}, c));   // never touch the classic renderer's chunks
+    for (const c of data.chunks) {
+      const first = o;
+      for (let k = c.first; k < c.first + c.count; k += 3) {
+        const a = I[k], b = I[k + 1], d = I[k + 2];
+        if (A[a * STRIDE + 12] === -7 && A[b * STRIDE + 12] === -7 && A[d * STRIDE + 12] === -7) continue;
+        keep[o++] = a; keep[o++] = b; keep[o++] = d;
+      }
+      c.first = first; c.count = o - first;
+    }
+    data.allIdx = keep.subarray(0, o);
+  }
+  const trees = data.trees && data.trees.length ? buildTrees(scene, data.trees, atmosphere) : null;
+
   // Static city: one shared buffer, one mesh per chunk for culling.
   const statGeoBase = interleaved(data.all, data.allIdx);
   const chunkMeshes = [];
   for (const c of data.chunks) {
+    if (!c.count) continue;
     const g = new THREE.BufferGeometry();
     for (const k of ["position", "normal", "color", "aMat", "cuv"]) g.setAttribute(k, statGeoBase.getAttribute(k));
     g.setIndex(statGeoBase.index);
@@ -530,17 +592,30 @@ function createCityBeauty(canvas, data) {
     return { g, cls: p.cls };
   });
   const pools = {};
+  // Hand-built replacements for classic mesh sets (same frame and footprint).
+  const overrides = { truck: buildTruck(atmosphere) };
   function take(id) {
     const P = pools[id] || (pools[id] = { list: [], used: 0 });
     if (P.used >= P.list.length) {
       const grp = new THREE.Group(); grp.matrixAutoUpdate = false;
-      for (const { g, cls } of setGeo[id]) {
+      if (overrides[id]) grp.add(overrides[id].clone());
+      else for (const { g, cls } of setGeo[id]) {
         const m = new THREE.Mesh(g, MATS[cls]); m.castShadow = cls !== "A" && id !== "ground"; m.receiveShadow = true;
         m.matrixAutoUpdate = false; grp.add(m);
       }
       scene.add(grp); P.list.push(grp);
     }
     const grp = P.list[P.used++]; grp.visible = true; return grp;
+  }
+  // Parked sedans at the positions the classic city used for its proxies.
+  if (data.parked) for (let i = 0; i < data.parked.length; i += 4) {
+    const [x, z, yaw, k] = data.parked.slice(i, i + 4), id = "carHi" + (k % 6);
+    if (!setGeo[id]) continue;
+    const grp = new THREE.Group(); grp.matrixAutoUpdate = false;
+    for (const { g, cls } of setGeo[id]) { const m = new THREE.Mesh(g, MATS[cls]); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; grp.add(m); }
+    const ca = Math.cos(yaw), sa = Math.sin(yaw);
+    grp.matrix.fromArray([-ca, 0, -sa, 0, 0, 1, 0, 0, sa, 0, -ca, 0, x, 0, z, 1]);
+    scene.add(grp);
   }
   const ground = take("ground"); pools.ground.used = 0; ground.userData.fixed = true;
   const wheelGrp = take("wheel"); pools.wheel.used = 0; wheelGrp.userData.fixed = true;
@@ -618,7 +693,7 @@ function createCityBeauty(canvas, data) {
     // Direct light in physical units: three divides diffuse by pi.
     const sc = env.sunC, mag = Math.max(sc[0], sc[1], sc[2], 1e-4);
     sun.color.setRGB(sc[0] / mag, sc[1] / mag, sc[2] / mag, THREE.LinearSRGBColorSpace);
-    sun.intensity = mag * Math.PI * 0.95;
+    sun.intensity = mag * Math.PI * 1.25;
     // Sky probe: refreshed when the hour or weather moves visibly.
     const key = [Math.round(env.hour * 12), weather[0].toFixed(2), weather[1].toFixed(2)].join("|");
     if (key !== envKey) {
@@ -627,7 +702,7 @@ function createCityBeauty(canvas, data) {
       envRT = pmrem.fromScene(envScene, 0, 0.1, 500);
       scene.environment = envRT.texture;
       // City light bounce at night keeps facades from going pitch black.
-      scene.environmentIntensity = 1.0 + (1.0 - env.skyBlend) * 1.5;
+      scene.environmentIntensity = 0.8 + (1.0 - env.skyBlend) * 1.7;
     }
   }
 
