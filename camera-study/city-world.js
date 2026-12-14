@@ -2524,7 +2524,7 @@ void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = exp(-r * r *
           inst.push([new Float32Array([0,0,1,0,0,1,0,0,-1,0,0,0,scene.x+lateral,0,scene.z-40.5,1]),carMesh,null]);
         }
       }
-      const beautyOn = !!beauty && !(scene?.depth || s.depthView);
+      const beautyOn = !!beauty && (!beauty.ready || beauty.ready()) && !(scene?.depth || s.depthView);
       canvas.classList.toggle("overlay", beautyOn);
       if (beauty) beauty.visible(beautyOn);
       if (beautyOn) {

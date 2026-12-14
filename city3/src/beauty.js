@@ -536,7 +536,7 @@ function createCityBeauty(canvas, data) {
   // Fog, street lamps, wind and exposure for materials that are not city
   // classes (trees, props).
   function atmosphere(mat, kind) {
-    mat.customProgramCacheKey = () => "atmo-" + kind;
+    mat.customProgramCacheKey = () => (kind === "leaf" ? "atmo-leaf" : "atmo");   // one program per variant, not per material
     mat.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, U);
       shader.vertexShader = shader.vertexShader
@@ -968,8 +968,14 @@ ${kind === "leaf" ? `{
     composer.render();
   }
 
+  // Compile every program in the background (KHR_parallel_shader_compile)
+  // before the first realistic frame; the classic renderer shows meanwhile.
+  let isReady = false;
+  camera.position.set(-240, 2, 300); camera.updateMatrixWorld(true);
+  renderer.compileAsync(scene, camera).catch(() => {}).then(() => { isReady = true; });
   return {
     frame,
+    ready: () => isReady,
     visible(on) { if (on !== shown) { shown = on; canvas.style.visibility = on ? "" : "hidden"; } },
     renderer
   };
