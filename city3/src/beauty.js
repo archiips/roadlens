@@ -178,7 +178,7 @@ const SURFACE = {
       rough = mix(0.62 + 0.3 * td.b, 0.45, clamp(m + y, 0.0, 1.0));
       // Wetness: rain soaks everything, otherwise damp gutters and puddles.
       float puddle = smoothstep(0.55, 0.72, fbm(p * 0.11 + 4.0) + track * 0.12 - (rv ? smoothstep(8.0, 9.8, abs(dx)) : smoothstep(8.0, 9.8, abs(dz))) * -0.25);
-      wet = clamp(max(uWeather.x * (0.65 + 0.35 * puddle), 0.22 + 0.55 * puddle) - uWeather.y * 0.1, 0.0, 1.0);
+      wet = clamp(max(uWeather.x * (0.65 + 0.35 * puddle), 0.03 + 0.2 * puddle * puddle) - uWeather.y * 0.1, 0.0, 1.0);
       nW = detailNormal(nW, vec3(1.0, 0.0, 0.0), td, 0.55 * (1.0 - wet));
       reflK = 1.0;
     } else if (inGrid) {
@@ -785,7 +785,8 @@ ${kind === "leaf" ? `{
       placeParked();
     }
   }
-  // Hero car: Hyundai Ioniq 5 low poly (andikapratamaw, Sketchfab, CC BY 4.0)
+  // Hero car: 2021 Tesla Model Y (tonielpro520, Sketchfab, CC BY 4.0),
+  // decimated in Blender,
   // with a rebuilt roof sensor. Loaded from city-hero.js after start-up.
   {
     const tag = document.createElement("script");
@@ -799,10 +800,19 @@ ${kind === "leaf" ? `{
         car.traverse(o => {
           if (!o.isMesh) return;
           o.castShadow = o.receiveShadow = true;
-          const src = o.material, em = src.emissive && src.emissive.getHex() ? src.emissive.clone() : null;
-          const pm = new THREE.MeshPhysicalMaterial({ map: src.map, color: src.color, roughness: 0.32, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.06 });
-          if (em) { pm.emissive = em; pm.emissiveIntensity = 2.5; }
-          atmosphere(pm, "car-hero"); o.material = pm;
+          const src = o.material, c = src.color, n = (src.name || "").toLowerCase();
+          const glass = src.transparent || src.opacity < 0.9 || /vidro/.test(n);
+          const paint = /pintura/.test(n), red = c.r > 0.25 && c.g < 0.05;
+          const pm = new THREE.MeshPhysicalMaterial({
+            map: src.map, color: glass ? new THREE.Color(0x05080b) : c.clone(),
+            roughness: paint ? 0.28 : glass ? 0.04 : Math.max(0.25, src.roughness ?? 0.5),
+            metalness: paint ? 0.05 : Math.min(src.metalness ?? 0, 0.9),
+            clearcoat: paint || glass ? 1 : 0.2, clearcoatRoughness: 0.05,
+            transparent: glass, opacity: glass ? 0.82 : 1, side: glass ? THREE.DoubleSide : THREE.FrontSide
+          });
+          if (red) { pm.emissive = new THREE.Color(1, 0.02, 0.01); pm.emissiveIntensity = 0.6; }
+          if (glass) o.castShadow = false;
+          atmosphere(pm, glass ? "car-hero-glass" : "car-hero"); o.material = pm;
         });
         root.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(root);
