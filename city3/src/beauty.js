@@ -24,6 +24,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import CARS from "./cars.js";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 const STRIDE = 15;
 
@@ -526,12 +527,12 @@ function createCityBeauty(canvas, data) {
   const envSkyMat = skyMat.clone(); envSkyMat.uniforms = Object.assign({}, U, { uEnvPass: { value: 1 } });
   const envSky = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), envSkyMat);
   envScene.add(envSky);
-  let envRT = null, envKey = "";
+  let envRT = null, envKey = "", envAt = 0;
 
   // Sun / moon.
   const sun = new THREE.DirectionalLight(0xffffff, 1);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(4096, 4096);
+  sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06; sun.shadow.radius = 2;
   scene.add(sun); scene.add(sun.target);
 
@@ -595,6 +596,33 @@ ${kind === "leaf" ? `{
   const trees = data.trees && data.trees.length ? buildTrees(scene, data.trees, atmosphere) : null;
   buildRooftops();
   buildCornices();
+  const tiles = tileInstanced(scene, 300);
+  // City-wide instanced meshes have one bounding sphere, so neither the camera
+  // nor the shadow pass could ever cull them. Split them into map tiles.
+  function tileInstanced(root, size) {
+    const list = [], out = []; root.traverse(o => { if (o.isInstancedMesh && o.count > 48) list.push(o); });
+    const m = new THREE.Matrix4(), c = new THREE.Color();
+    for (const im of list) {
+      const buckets = new Map();
+      for (let i = 0; i < im.count; i++) {
+        im.getMatrixAt(i, m);
+        const k = Math.floor(m.elements[12] / size) + "," + Math.floor(m.elements[14] / size);
+        if (!buckets.has(k)) buckets.set(k, []); buckets.get(k).push(i);
+      }
+      if (buckets.size < 2) continue;
+      const reach = im.material.alphaTest ? 420 : 300;   // trees read from further away
+      for (const [key, ids] of buckets) {
+        const t = new THREE.InstancedMesh(im.geometry, im.material, ids.length);
+        ids.forEach((i, j) => { im.getMatrixAt(i, m); t.setMatrixAt(j, m); if (im.instanceColor) { im.getColorAt(i, c); t.setColorAt(j, c); } });
+        t.castShadow = im.castShadow; t.receiveShadow = im.receiveShadow; t.customDepthMaterial = im.customDepthMaterial;
+        t.computeBoundingSphere(); im.parent.add(t);
+        const [tx, tz] = key.split(",").map(Number);
+        out.push({ mesh: t, x: (tx + 0.5) * size, z: (tz + 0.5) * size, reach });
+      }
+      im.parent.remove(im);
+    }
+    return out;
+  }
   // Stone cornices and parapet caps along the top edge of every masonry wall
   // (one instance per wall quad, found from its upper triangle).
   function buildCornices() {
@@ -681,17 +709,26 @@ ${kind === "leaf" ? `{
     const wood = new THREE.MeshStandardMaterial({ color: srgb(0x5a4030), roughness: 0.85 });
     const dark = new THREE.MeshStandardMaterial({ color: srgb(0x2a2c30), roughness: 0.6, metalness: 0.4 });
     atmosphere(metal, "roof-metal"); atmosphere(wood, "roof-wood"); atmosphere(dark, "roof-dark");
+    const roofMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.45 });
+    atmosphere(roofMat, "roof");
     const parts = {
-      ac: [[new THREE.BoxGeometry(1.7, 1.1, 1.2).translate(0, 0.55, 0), metal], [new THREE.CylinderGeometry(0.42, 0.42, 0.06, 20).translate(0, 1.12, 0), dark]],
-      tank: [[new THREE.CylinderGeometry(1.25, 1.25, 2.2, 24).translate(0, 3.0, 0), wood], [new THREE.ConeGeometry(1.35, 0.8, 24).translate(0, 4.5, 0), dark],
+      ac: [[new THREE.BoxGeometry(1.7, 1.1, 1.2).translate(0, 0.55, 0), metal], [new THREE.CylinderGeometry(0.42, 0.42, 0.06, 8).translate(0, 1.12, 0), dark]],
+      tank: [[new THREE.CylinderGeometry(1.25, 1.25, 2.2, 10).translate(0, 3.0, 0), wood], [new THREE.ConeGeometry(1.35, 0.8, 10).translate(0, 4.5, 0), dark],
         ...[[-0.8, -0.8], [0.8, -0.8], [-0.8, 0.8], [0.8, 0.8]].map(([x, z]) => [new THREE.BoxGeometry(0.14, 1.9, 0.14).translate(x, 0.95, z), dark])],
-      vent: [[new THREE.CylinderGeometry(0.22, 0.22, 1.4, 12).translate(0, 0.7, 0), metal], [new THREE.CylinderGeometry(0.36, 0.3, 0.2, 12).translate(0, 1.45, 0), dark],
+      vent: [[new THREE.CylinderGeometry(0.22, 0.22, 1.4, 6).translate(0, 0.7, 0), metal], [new THREE.CylinderGeometry(0.36, 0.3, 0.2, 6).translate(0, 1.45, 0), dark],
         [new THREE.BoxGeometry(0.9, 0.5, 0.9).translate(1.2, 0.25, 0.4), metal]]
     };
     const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), sv = new THREE.Vector3(), pv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     for (const [kind, list] of Object.entries(spots)) {
       if (!list.length) continue;
-      for (const [geo, mat] of parts[kind]) {
+      // One draw per kind: merge its parts with per-vertex colour.
+      const geos = parts[kind].map(([geo, mat]) => {
+        const g = (geo.index ? geo.toNonIndexed() : geo.clone()); g.deleteAttribute("uv");
+        const c = mat.color, n = g.attributes.position.count, col = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+        g.setAttribute("color", new THREE.BufferAttribute(col, 3)); return g;
+      });
+      for (const [geo, mat] of [[mergeGeometries(geos), roofMat]]) {
         const im = new THREE.InstancedMesh(geo, mat, list.length);
         list.forEach(([x, y, z, rot, s], j) => { qq.setFromAxisAngle(up, rot); sv.set(s, s, s); pv.set(x, y, z); m4.compose(pv, qq, sv); im.setMatrixAt(j, m4); });
         im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im);
@@ -699,10 +736,28 @@ ${kind === "leaf" ? `{
     }
   }
 
-  // Static city: one shared buffer, one mesh per chunk for culling.
-  const statGeoBase = interleaved(data.all, data.allIdx);
-  const chunkMeshes = [];
+  // Static city: one shared buffer. Classic chunks are regrouped into 240 m
+  // super-chunks per class (one draw each) by rewriting the index order.
+  const SUP = 240, groups = new Map();
   for (const c of data.chunks) {
+    if (!c.count) continue;
+    const k = c.cls + "|" + (c.detail ? 1 : 0) + "|" + Math.floor(c.c[0] / SUP) + "|" + Math.floor(c.c[1] / SUP);
+    if (!groups.has(k)) groups.set(k, []); groups.get(k).push(c);
+  }
+  let total = 0; for (const l of groups.values()) for (const c of l) total += c.count;
+  const superIdx = new Uint32Array(total), supers = []; let off = 0;
+  for (const list of groups.values()) {
+    const first = off, mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity]; let reach = 0;
+    for (const c of list) {
+      superIdx.set(data.allIdx.subarray(c.first, c.first + c.count), off); off += c.count;
+      for (let i = 0; i < 3; i++) { mn[i] = Math.min(mn[i], c.min[i]); mx[i] = Math.max(mx[i], c.max[i]); }
+      reach = Math.max(reach, c.reach);
+    }
+    supers.push({ first, count: off - first, min: mn, max: mx, cls: list[0].cls, detail: list[0].detail, reach: reach + SUP * 0.6, c: [(mn[0] + mx[0]) / 2, (mn[2] + mx[2]) / 2] });
+  }
+  const statGeoBase = interleaved(data.all, superIdx);
+  const chunkMeshes = [];
+  for (const c of supers) {
     if (!c.count) continue;
     const g = new THREE.BufferGeometry();
     for (const k of ["position", "normal", "color", "aMat", "cuv"]) g.setAttribute(k, statGeoBase.getAttribute(k));
@@ -725,7 +780,7 @@ ${kind === "leaf" ? `{
   });
   const pools = {};
   // Hand-built replacements for classic mesh sets (same frame and footprint).
-  const overrides = { truck: buildTruck(atmosphere) };
+  const overrides = { truck: mergeByMaterial(buildTruck(atmosphere)) };
   function take(id) {
     const P = pools[id] || (pools[id] = { list: [], used: 0 });
     if (P.used >= P.list.length) {
@@ -767,13 +822,17 @@ ${kind === "leaf" ? `{
       loader.parse(bin, "", gltf => {
         const root = new THREE.Group(), car = gltf.scene;
         car.scale.x = -1; root.add(car);
+        const shared = new Map();   // one material per source material, so parts merge
         car.traverse(o => {
           if (!o.isMesh) return;
           o.castShadow = o.receiveShadow = true;
-          const pm = new THREE.MeshPhysicalMaterial({ map: o.material.map, roughness: 0.42, metalness: 0.15, clearcoat: 0.6, clearcoatRoughness: 0.12 });
-          atmosphere(pm, "car-" + name); o.material = pm;
+          if (!shared.has(o.material)) {
+            const pm = new THREE.MeshPhysicalMaterial({ map: o.material.map, roughness: 0.42, metalness: 0.15, clearcoat: 0.6, clearcoatRoughness: 0.12 });
+            atmosphere(pm, "car-" + name); shared.set(o.material, pm);
+          }
+          o.material = shared.get(o.material);
         });
-        templates[i] = root;
+        templates[i] = mergeByMaterial(root);
         if (--left === 0) carsReady();
       }, e => { console.warn("RoadLens: car model failed", name, e); if (--left === 0) carsReady(); });
     });
@@ -819,6 +878,7 @@ ${kind === "leaf" ? `{
           atmosphere(pm, glass ? "car-hero-glass" : "car-hero"); o.material = pm;
         });
         root.updateMatrixWorld(true);
+        const merged = mergeByMaterial(root); root.clear(); for (const c of [...merged.children]) root.add(c);
         const box = new THREE.Box3().setFromObject(root);
         root.add(buildSensor(box));
         overrides.ego = root; heroDone = true;
@@ -826,6 +886,28 @@ ${kind === "leaf" ? `{
       }, e => { heroDone = true; console.warn("RoadLens: hero car failed", e); });
     };
     document.head.appendChild(tag);
+  }
+  // Collapse a loaded model into one mesh per material (fewer draw calls).
+  function mergeByMaterial(root) {
+    root.updateMatrixWorld(true);
+    const byMat = new Map();
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
+      if (o.matrixWorld.determinant() < 0) { const idx = g.index; if (idx) { const a = idx.array; for (let i = 0; i < a.length; i += 3) { const t = a[i]; a[i] = a[i + 2]; a[i + 2] = t; } } }
+      for (const k of Object.keys(g.attributes)) if (!["position", "normal", "uv"].includes(k)) g.deleteAttribute(k);
+      if (!g.attributes.uv) g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      if (!byMat.has(o.material)) byMat.set(o.material, { geos: [], shadow: o.castShadow });
+      byMat.get(o.material).geos.push(g.index ? g : g);
+    });
+    const out = new THREE.Group();
+    for (const [mat, { geos, shadow }] of byMat) {
+      const ok = geos.every(g => !!g.index) || geos.every(g => !g.index) ? geos : geos.map(g => g.index ? g.toNonIndexed() : g);
+      const merged = mergeGeometries(ok);
+      if (!merged) continue;
+      const m = new THREE.Mesh(merged, mat); m.castShadow = shadow; m.receiveShadow = true; out.add(m);
+    }
+    return out;
   }
   function buildSensor(box) {
     // Roof rack, smoked lidar drum with a blue band and a ceramic cap, plus
@@ -964,7 +1046,7 @@ ${kind === "leaf" ? `{
   const ao = new N8AOPostPass(scene, camera, 2, 2);
   ao.configuration.aoRadius = 3.0; ao.configuration.distanceFalloff = 1.2; ao.configuration.intensity = 2.6;
   ao.configuration.halfRes = true; ao.configuration.depthAwareUpsampling = true; ao.configuration.gammaCorrection = false;
-  ao.setQualityMode("Medium");
+  ao.setQualityMode("Performance");
   composer.addPass(ao);
   const bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 0.75, luminanceSmoothing: 0.25, intensity: 1.0, radius: 0.72 });
   const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
@@ -972,17 +1054,17 @@ ${kind === "leaf" ? `{
   const grain = new NoiseEffect({ blendFunction: BlendFunction.SOFT_LIGHT, premultiply: false });
   grain.blendMode.opacity.value = 0.06;
   composer.addPass(new EffectPass(camera, bloom, tone, vignette, grain));
-  composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.HIGH })));
+  composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.MEDIUM })));
 
   let W = 0, H = 0, shown = true, lastShadow = new THREE.Vector3(1e9, 0, 0), shadowTick = 0;
   function resize(scale) {
     const w = Math.max(1, canvas.clientWidth || 2), h = Math.max(1, canvas.clientHeight || 2);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const cap = Math.sqrt(3.6e6 / (w * h * dpr * dpr));
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const cap = Math.sqrt(2.0e6 / (w * h * dpr * dpr));   // lighting and post cost scale with pixels
     const k = dpr * Math.min(1, cap) * (scale || 1);
     const w2 = Math.max(2, Math.round(w * k)), h2 = Math.max(2, Math.round(h * k));
     if (w2 !== W || h2 !== H) {
-      W = w2; H = h2;
+      W = w2; H = h2; debug.resizes = (debug.resizes || 0) + 1;
       renderer.setPixelRatio(1); renderer.setSize(W, H, false); composer.setSize(W, H, false);
       reflRT.setSize(Math.max(2, W >> 1), Math.max(2, H >> 1));
     }
@@ -1003,11 +1085,12 @@ ${kind === "leaf" ? `{
     sun.color.setRGB(sc[0] / mag, sc[1] / mag, sc[2] / mag, THREE.LinearSRGBColorSpace);
     sun.intensity = mag * Math.PI * 1.25;
     // Sky probe: refreshed when the hour or weather moves visibly.
-    const key = [Math.round(env.hour * 12), weather[0].toFixed(2), weather[1].toFixed(2)].join("|");
-    if (key !== envKey) {
-      envKey = key;
-      if (envRT) envRT.dispose();
-      envRT = pmrem.fromScene(envScene, 0, 0.1, 500);
+    // Refresh at most every 3 s into one reused target: each pass costs a frame.
+    const key = [Math.round(env.hour * 4), weather[0].toFixed(1), weather[1].toFixed(1)].join("|");
+    const nowMs = performance.now();
+    if (key !== envKey && (!envRT || nowMs - envAt > 3000)) {
+      envKey = key; envAt = nowMs;
+      envRT = pmrem.fromScene(envScene, 0, 0.1, 500, envRT ? { size: 128, renderTarget: envRT } : { size: 128 });
       scene.environment = envRT.texture;
       // City light bounce at night keeps facades from going pitch black.
       scene.environmentIntensity = 0.8 + (1.0 - env.skyBlend) * 1.7;
@@ -1028,9 +1111,9 @@ ${kind === "leaf" ? `{
     const eye = f.eye, look = f.look;
     const fwd = tmpV.set(look[0] - eye[0], 0, look[2] - eye[2]);
     const fl = fwd.length() || 1; fwd.multiplyScalar(1 / fl);
-    const R = THREE.MathUtils.clamp(55 + eye[1] * 1.6, 60, 240);
-    const cx = eye[0] + fwd.x * R * 0.55, cz = eye[2] + fwd.z * R * 0.55;
-    const texel = (2 * R) / 4096;
+    const R = THREE.MathUtils.clamp(40 + eye[1] * 1.4, 45, 200);
+    const cx = eye[0] + fwd.x * R * 0.6, cz = eye[2] + fwd.z * R * 0.6;
+    const texel = (2 * R) / 2048;
     const L = U.uSun.value;
     const tx = Math.round(cx / texel) * texel, tz = Math.round(cz / texel) * texel;
     sun.target.position.set(tx, 0, tz);
@@ -1041,13 +1124,19 @@ ${kind === "leaf" ? `{
     // Re-render shadows when the view or light has moved enough.
     tmpV2.set(tx, L.x * 1000 + L.y * 100, tz);
     shadowTick++;
-    if (tmpV2.distanceTo(lastShadow) > 0.01 || shadowTick % 2 === 0) { renderer.shadowMap.needsUpdate = true; lastShadow.copy(tmpV2); }
+    if (debug.shadow && (tmpV2.distanceTo(lastShadow) > 0.01 || shadowTick % 2 === 0)) { renderer.shadowMap.needsUpdate = true; lastShadow.copy(tmpV2); }
   }
 
-  const debug = { refl: true, ao: true };
-  window.__roadlensBeauty = { debug, uniforms: U, composer, get people() { return people; } };
+  const debug = { refl: true, ao: true, shadow: true, scale: 1, people: true, get dyn() { return dyn.k; } };
+  window.__roadlensBeauty = { debug, uniforms: U, composer, ao, renderer, scene, get people() { return people; } };
+  let mirrorTick = 0, reflFresh = false;
   function renderMirror(f) {
-    if (!debug.refl) { U.uReflOn.value = 0; return; }
+    // Reflections only matter on wet streets; in rain refresh them every other
+    // frame (the texture keeps the matrix it was rendered with).
+    if (!debug.refl || U.uWeather.value.x < 0.12) { U.uReflOn.value = 0; return; }
+    mirrorTick++;
+    if (mirrorTick % 2 === 0 && reflFresh) { U.uReflOn.value = 1; return; }
+    reflFresh = true;
     // Mirror the camera about the street plane (y = 0).
     const p = camera.position;
     mirrorCam.position.set(p.x, -p.y, p.z);
@@ -1077,8 +1166,22 @@ ${kind === "leaf" ? `{
     U.uReflOn.value = 1;
   }
 
+  // Adaptive resolution: hold a steady 60 fps by trading a little sharpness.
+  const dyn = { k: 1, lvl: 0, last: 0, win: [], good: 0, drops: 0 };
+  const LEVELS = [1, 0.84, 0.7];
+  function adapt() {
+    // Coarse steps decided over ~2 s, since every change reallocates targets.
+    const now = performance.now(), dt = dyn.last ? now - dyn.last : 16.7; dyn.last = now;
+    if (dt > 250) { dyn.win.length = 0; return; }                 // tab was hidden
+    dyn.win.push(dt); if (dyn.win.length < 120) return;
+    const a = dyn.win.slice().sort((x, y) => x - y), med = a[60], p80 = a[96]; dyn.win.length = 0;
+    if ((med > 18.5 || p80 > 30) && dyn.lvl < LEVELS.length - 1) { dyn.lvl++; dyn.drops++; dyn.good = 0; }
+    else if (p80 < 15 && dyn.lvl > 0 && dyn.drops < 2 && ++dyn.good >= 3) { dyn.lvl--; dyn.good = 0; }
+    dyn.k = LEVELS[dyn.lvl];
+  }
   function frame(f) {
-    resize(f.scale);
+    adapt();
+    resize(debug.scale * dyn.k);   // own adaptive scale; the classic one would resize every few seconds
     setEnv(f.env, f.weather, f.time);
     placeCamera(f);
     const eye = f.eye;
@@ -1088,20 +1191,22 @@ ${kind === "leaf" ? `{
       const d = Math.max(0, Math.hypot(c.c[0] - eye[0], c.c[1] - eye[2]) - 85);
       m.visible = d < c.reach;
       m.userData.far = d > 260;
-      m.castShadow = c.cls !== "A" && d < 400;
+      m.castShadow = c.cls !== "A" && d < 130;
     }
+    for (const t of tiles) t.mesh.visible = Math.hypot(t.x - eye[0], t.z - eye[2]) < t.reach;
     // Actors.
     for (const P of Object.values(pools)) { for (let k = P.used; k < P.list.length; k++) if (!P.list[k].userData.fixed) P.list[k].visible = false; P.used = 0; }
     ground.visible = true; wheelGrp.visible = true;
     for (const [M, id] of f.inst) {
       if (!setGeo[id]) continue;
+      if (id !== "ego" && (M[12] - eye[0]) ** 2 + (M[14] - eye[2]) ** 2 > 300 * 300) continue;   // far traffic
       const grp = take(id);
       grp.matrix.fromArray(M); grp.matrixWorldNeedsUpdate = true;
     }
     for (const P of Object.values(pools)) for (let k = P.used; k < P.list.length; k++) if (!P.list[k].userData.fixed) P.list[k].visible = false;
     wheelGrp.matrix.fromArray(f.wheelM); wheelGrp.matrixWorldNeedsUpdate = true;
     updateDyn(walkersMesh, f.walkers); updateDyn(gondolaMesh, f.gondola);
-    if (people.ready) updatePeople(f);
+    if (people.ready && debug.people) updatePeople(f);
     const ego = f.inst.find(e => e[2] && e[2].ego);
     U.uEgo.value.set(f.ego.x, f.ego.z, f.ego.yaw, ego ? 1 : 0);
     updateShadow(f);

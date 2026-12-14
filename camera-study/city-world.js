@@ -1379,6 +1379,56 @@ void streetLamps(vec3 P, vec3 N, vec3 V, float pw){
   lampD *= uEnv.z; lampS *= uEnv.z;
 }
 void main(){
+  // Overlay mode: the realistic renderer draws the world; only the additive
+  // analytic overlays are needed here, so skip lighting and shadows entirely.
+  if (uOverlay > 0.5) {
+    vec3 ov = vec3(0.0);
+#ifdef CLS_G
+    {
+      vec2 p = vPos.xz;
+      bool inGrid = abs(p.x) <= 370.0 && abs(p.y) <= 370.0;
+      float cx = clamp(floor(p.x / 120.0 + 0.5) * 120.0, -360.0, 360.0), cz = clamp(floor(p.y / 120.0 + 0.5) * 120.0, -360.0, 360.0);
+      bool rv = inGrid && abs(p.x - cx) < 10.0, rh = inGrid && abs(p.y - cz) < 10.0;
+      if (rv || rh) {
+        vec3 col = vec3(0.0);
+      vec2 d = p-uCar.xy, f = vec2(sin(uCar.z),-cos(uCar.z));
+      float along=dot(d,f), across=abs(dot(d,vec2(-f.y,f.x)));
+      // Straight-line stopping hypothesis. Distance is measured from the
+      // front bumper. Only paint lines on the roadway, never through scenery.
+      float ahead=along-2.37;
+      if(uBraking>0. && ahead>=0. && ahead<uBraking+.16 && across<1.55){
+        float edge=abs(across-1.04);
+        float cap=abs(ahead-uBraking);
+        float mark=min(edge,cap);
+        float ink=1.-smoothstep(.035,.09+min(.22,fwidth(ahead)*.12),mark);
+        col+=vec3(.025,.51,1.)*(ink+.28*exp(-mark*7.)+.07*step(across,1.04));
+      }
+      // Synthetic sensor at the frozen approach. Clip each road segment
+      // against the truck footprint with a finite ray-box slab test.
+      if(uStudy.w>0.){
+        vec2 q=p-uStudy.xy;
+        vec2 extent=vec2(1.23,4.);
+        vec2 center=uBlock-uStudy.xy;
+        vec2 inv=1./mix(q,vec2(.00001),lessThan(abs(q),vec2(.00001)));
+        vec2 a=(center-extent)*inv,b=(center+extent)*inv;
+        vec2 lo=min(a,b), hi=max(a,b);
+        float enter=max(lo.x,lo.y), leave=min(hi.x,hi.y);
+        if(enter>0. && enter<leave && leave<1. && length(q)<(uStudy.w==4.?100.:55.)){
+          float stripe=smoothstep(.38,.48,fract((q.x+q.y)*.65));
+          col+=vec3(1.,.31,.035)*(.11+.47*stripe);
+        }
+        if((uStudy.w==2.||uStudy.w==3.) && q.y<0. && q.y>=-40. && abs(q.x)<.19 && fract(q.y*.36)<.6)
+          col+=vec3(.09,.73,1.);
+        if(uCross<19. && abs(q.y+40.5)<.18 && q.x>uCross && q.x<18.)
+          col+=vec3(1.,.48,.09);
+        if(uStudy.w==3. && abs(q.y+16.667)<.18 && abs(q.x)<2.)col+=vec3(.12,1.,.58);
+      }
+        ov = col;
+      }
+    }
+#endif
+    outColor = vec4(clamp(ov * (1.0 - vFog.a * 0.6), 0.0, 1.0), 1.0); return;
+  }
   int t = int(vMat.x + 0.5);
   vec3 N = normalize(vNor), P = vPos, V = normalize(uCam - P);
   float sh = shadowAt();
