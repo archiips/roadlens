@@ -292,7 +292,7 @@
   // ---------- city ----------
   function downtown(x, z) { return Math.exp(-((Math.hypot(x - 210, z + 200) / 230) ** 2)); }
   function buildCity() {
-    const B = Builder(true), G = Builder(false), P = [], TREES = [], PARKED = [], r = rng(20261213);
+    const B = Builder(true), G = Builder(false), P = [], TREES = [], PARKED = [], LAMPS = [], SIGNALS = [], r = rng(20261213);
     const pick = a => a[Math.floor(r() * a.length)];
     const pt = (x, y, z, c, s, blink = 0) => P.push(x, y, z, c[0], c[1], c[2], s, blink);
     const LAMP = [1.0, 0.62, 0.3];
@@ -340,10 +340,12 @@
       B.blob(tx + (q() - 0.5) * 0.6 * s, (5.0 + q() * 0.4) * s, tz + (q() - 0.5) * 0.6 * s, 1.0 * s, 0.9 * s, 1.0 * s, q, true);
     });
     const lamp = B.detail((x, z, dx, dz) => {
-      B.at(x, z).color(PAL.metal).mat(0);
+      // The realistic renderer swaps these (w = -7) for modelled lamps.
+      LAMPS.push(x, z, dx, dz);
+      B.at(x, z).color(PAL.metal).mat(0, 0, 0, -7);
       B.box(x - 0.1, 0.15, z - 0.1, x + 0.1, 7.2, z + 0.1, 0);
       B.beam([x, 7.1, z], [x + dx * 1.8, 7.3, z + dz * 1.8], 0.12);
-      B.color([1, 0.8, 0.55]).mat(5, 7);
+      B.color([1, 0.8, 0.55]).mat(5, 7, 0, -7);
       B.flat(x + dx * 1.8 - 0.3, z + dz * 1.8 - 0.3, x + dx * 1.8 + 0.3, z + dz * 1.8 + 0.3, 7.0, true);
       pt(x + dx * 1.8, 6.8, z + dz * 1.8, LAMP, 3.2);
     });
@@ -889,7 +891,8 @@
     const signal = B.detail((gx, gz, sx, sz) => {
       const x = gx + sx * (HALF + 1), z = gz + sz * (HALF + 1);
       if (Math.abs(x) > EDGE + 6 || Math.abs(z) > EDGE + 6) return;
-      B.at(x, z).color(PAL.metal).mat(0).box(x - 0.12, 0.15, z - 0.12, x + 0.12, 6.2, z + 0.12);
+      SIGNALS.push(x, z, sx, sz);   // swapped (w = -7) for modelled signals
+      B.at(x, z).color(PAL.metal).mat(0, 0, 0, -7).box(x - 0.12, 0.15, z - 0.12, x + 0.12, 6.2, z + 0.12);
       B.beam([x, 6, z], [x - sx * 6, 6, z], 0.14); B.beam([x, 6, z], [x, 6, z - sz * 6], 0.14);
       B.color(C(0x1b1d20)).box(x - sx * 6 - 0.25, 4.9, z - 0.25, x - sx * 6 + 0.25, 6, z + 0.25, 3);
       B.box(x - 0.25, 4.9, z - sz * 6 - 0.25, x + 0.25, 6, z - sz * 6 + 0.25, 3);
@@ -952,7 +955,7 @@
     }
     observatory(10, -470);
     wharf(370, 10);
-    return { B, G, points: P, trees: TREES, parked: PARKED };
+    return { B, G, points: P, trees: TREES, parked: PARKED, lamps: LAMPS, signals: SIGNALS };
   }
 
   const WHEEL = { x: 452, y: 32, z: 52, r: 26, n: 16 };
@@ -1954,7 +1957,7 @@ void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = exp(-r * r *
         carHi.forEach((m, k) => sets["carHi" + k] = m); carLow.forEach((m, k) => sets["carLow" + k] = m);
         for (const [k, list] of Object.entries(sets)) list.id = k;
         beauty = window.createCityBeauty(under, {
-          all, allIdx, chunks, points: city.points, trees: city.trees, parked: city.parked, grid: GRID, landmarks: LANDMARKS, wheel: WHEEL,
+          all, allIdx, chunks, points: city.points, trees: city.trees, parked: city.parked, lamps: city.lamps, signalPosts: city.signals, grid: GRID, landmarks: LANDMARKS, wheel: WHEEL,
           sets: Object.fromEntries(Object.entries(sets).map(([k, list]) => [k, list.map(m => ({ v: new Float32Array(m.raw.v), i: new Uint32Array(m.raw.i), cls: m.cls }))]))
         });
         canvas.classList.add("overlay");
