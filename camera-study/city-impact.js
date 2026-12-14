@@ -12,6 +12,9 @@
   const fwd = yaw => [Math.sin(yaw), -Math.cos(yaw)];
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const MASS = {ego: 1, car: 1, van: 1.9}, INERTIA = 3.4, RESTITUTION = 0.22;
+  // Share of the off-centre impulse that becomes spin (the rest is lost to
+  // scrubbing tyres and crumpling panels).
+  const TWIST = 0.5;
   // Sideways slide and spin left on the driven car after a hit.
   const kick = {vx: 0, vz: 0, w: 0};
   let lastHit = {at: -1e9, mag: 0};
@@ -51,7 +54,7 @@
     // Off-centre blows spin the car about its middle; the contact point is
     // taken halfway between the two centres.
     const r = [(b.x - out.x) * 0.5, (b.z - out.z) * 0.5];
-    kick.w = clamp(kick.w + cross(r, J) / INERTIA, -2.2, 2.2);
+    kick.w = clamp(kick.w + TWIST * cross(r, J) / INERTIA, -1.5, 1.5);
     out.speed = Math.abs(sp) < 0.25 ? 0 : sp;
     if (movable) {
       const car = b.fleet, k = car.knock || (car.knock = {dx: 0, dz: 0, dyaw: 0, vx: 0, vz: 0, w: 0, stun: 0});
@@ -60,8 +63,8 @@
       k.vx += -J[0] / m2 + fwd(b.yaw)[0] * (b.speed || 0) * 0.5;
       k.vz += -J[1] / m2 + fwd(b.yaw)[1] * (b.speed || 0) * 0.5;
       const rb = [(out.x - b.x) * 0.5, (out.z - b.z) * 0.5];
-      k.w = clamp(k.w + cross(rb, [-J[0], -J[1]]) / (INERTIA * m2), -2.4, 2.4);
-      k.stun = Math.max(k.stun, 1.6 + Math.min(2.5, j * 0.25));
+      k.w = clamp(k.w + TWIST * cross(rb, [-J[0], -J[1]]) / (INERTIA * m2), -1.6, 1.6);
+      k.stun = Math.max(k.stun, 1.3 + Math.min(1.8, j * 0.15));
       car.speed = 0;
     }
     lastHit = {at: performance.now(), mag: Math.min(1, j / 9)};
@@ -79,8 +82,9 @@
     k.dx += k.vx * dt; k.dz += k.vz * dt; k.dyaw += k.w * dt;
     k.stun -= dt;
     if (k.stun <= 0 && slow < 0.05) {
-      // Collect itself and steer back into the lane.
-      const e = Math.exp(-dt * 1.1);
+      // Collect itself and steer back into the lane over the next few car
+      // lengths of travel (not on the spot, which would slide it sideways).
+      const e = Math.exp(-(Math.abs(car.speed || 0) * dt) * 0.3 - dt * 0.15);
       k.dx *= e; k.dz *= e; k.dyaw *= e;
       if (Math.hypot(k.dx, k.dz) < 0.04 && Math.abs(k.dyaw) < 0.01) { car.knock = null; return false; }
       return false;
