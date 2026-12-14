@@ -928,16 +928,21 @@ ${kind === "leaf" ? `{
   }
   // Parked cars at the positions the classic city used for its proxies.
   const parkedGroup = new THREE.Group(); scene.add(parkedGroup);
+  const parkedByPos = new Map();   // "x,z" at build time -> { grp, yaw }
+  function parkedMatrix(grp, x, z, yaw) {
+    const ca = Math.cos(yaw), sa = Math.sin(yaw);
+    grp.matrix.fromArray([-ca, 0, -sa, 0, 0, 1, 0, 0, sa, 0, -ca, 0, x, 0, z, 1]); grp.matrixWorldNeedsUpdate = true;
+  }
   function placeParked() {
-    parkedGroup.clear();
+    parkedGroup.clear(); parkedByPos.clear();
     if (data.parked) for (let i = 0; i < data.parked.length; i += 4) {
       const [x, z, yaw, k] = data.parked.slice(i, i + 4), id = "carHi" + (k % 6);
       if (!setGeo[id]) continue;
       const grp = new THREE.Group(); grp.matrixAutoUpdate = false;
       if (overrides[id]) grp.add(overrides[id].clone());
       else for (const { g, cls } of setGeo[id]) { const m = new THREE.Mesh(g, MATS[cls]); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; grp.add(m); }
-      const ca = Math.cos(yaw), sa = Math.sin(yaw);
-      grp.matrix.fromArray([-ca, 0, -sa, 0, 0, 1, 0, 0, sa, 0, -ca, 0, x, 0, z, 1]);
+      parkedMatrix(grp, x, z, yaw);
+      parkedByPos.set(x.toFixed(1) + "," + z.toFixed(1), { grp, yaw });
       parkedGroup.add(grp);
     }
   }
@@ -1354,6 +1359,9 @@ ${kind === "leaf" ? `{
     }
     if (clutter.adMat) clutter.adMat.emissiveIntensity = 0.5 + 1.6 * Math.max(0, Math.min(1, U.uEnv.value.z));
     if (street.lensMat) street.lensMat.emissiveIntensity = 0.15 + 6 * Math.max(0, Math.min(1, f.env.lamps ?? U.uEnv.value.z));
+    // Parked cars shoved in a collision (city-impact.js) are drawn where they ended up.
+    const shoved = window.cityImpact?.moved;
+    if (shoved?.size) for (const [key, p] of shoved) { const e = parkedByPos.get(key); if (e) parkedMatrix(e.grp, p.x, p.z, e.yaw - p.dyaw); }
     for (const t of tiles) t.mesh.visible = Math.hypot(t.x - eye[0], t.z - eye[2]) < t.reach;
     // Actors.
     for (const P of Object.values(pools)) { for (let k = P.used; k < P.list.length; k++) if (!P.list[k].userData.fixed) P.list[k].visible = false; P.used = 0; }
