@@ -14,7 +14,7 @@
 import * as THREE from "three";
 import {
   EffectComposer, RenderPass, EffectPass, BloomEffect, SMAAEffect, SMAAPreset, ToneMappingEffect,
-  ToneMappingMode, VignetteEffect, NoiseEffect, BlendFunction
+  ToneMappingMode, VignetteEffect, NoiseEffect, BlendFunction, HueSaturationEffect, BrightnessContrastEffect
 } from "postprocessing";
 import { N8AOPostPass } from "n8ao";
 import TEX from "./textures.js";
@@ -43,7 +43,10 @@ vec3 haze(vec3 d){
   vec3 c = mix(vec3(.024,.108,.20),vec3(.001,.004,.018),smoothstep(-.05,.38,h));
   c += vec3(.045,.032,.048)*exp(-abs(h)*10.)*s;
   float sd = max(dot(d, uSunDir), 0.0);
-  vec3 day = mix(uSkyHor, uSkyZen, smoothstep(-0.02, 0.55, h));
+  // Clear days: blue arrives a few degrees above the rooftops, and the
+  // horizon keeps a little of it instead of washing out to white.
+  vec3 hor = mix(uSkyHor, uSkyZen * 1.25, 0.22 * (1.0 - max(uWeather.x, uWeather.y)));
+  vec3 day = mix(hor, uSkyZen, pow(smoothstep(-0.02, 0.5, h), 0.55));
   day += uSkyGlow * (pow(sd, 5.0) * exp(-max(h, 0.0) * 2.5) * 0.9 + pow(sd, 90.0) * 0.6);
   day = mix(day, uSkyHor * 0.55 + uAmbBot * 0.4, 1.0 - smoothstep(-0.25, 0.0, h));
   c = mix(c, day, uEnv.x);
@@ -57,7 +60,7 @@ vec3 haze(vec3 d){
   c = mix(c, mix(mist+vec3(.31,.114,.048)*glow*low, mistDay, uEnv.x), uWeather.y*.93);
   return c * (1.0 + uEnv.x * 0.55 * (1.0 - 0.7 * max(uWeather.x, uWeather.y)));
 }
-float fogAmount(vec3 P, vec3 cam){ float d = max(length(P - cam) - 5.0 - uWeather.y * 3.0, 0.0); float k = (0.0011 + uWeather.x * 0.0034) * mix(1.0, 0.6, uEnv.x * (1.0 - uWeather.x)) + uWeather.y * 0.0118;
+float fogAmount(vec3 P, vec3 cam){ float d = max(length(P - cam) - 5.0 - uWeather.y * 3.0, 0.0); float k = (0.0011 + uWeather.x * 0.0034) * mix(1.0, 0.42, uEnv.x * (1.0 - uWeather.x)) + uWeather.y * 0.0118;
   return clamp(1.0 - exp(-d * k * exp(-max(P.y, 0.0) * (0.005 + uWeather.y * 0.012))), 0.0, 1.0); }
 const vec3 LAMPC = vec3(1.0, .55, .24);
 float lampD, lampS;
@@ -127,7 +130,7 @@ void main(){
   if (d.y > 0.0) {
     vec2 uv = d.xz / (d.y + 0.08) * vec2(0.55, 1.6) + vec2(uTime * 0.006, 0.0);
     float n = fbm(uv * 1.1);
-    float cover = 0.52 - uWeather.x * 0.22 - uWeather.y * 0.1;
+    float cover = 0.58 - uWeather.x * 0.28 - uWeather.y * 0.16;
     float cl = smoothstep(cover, cover + 0.26, n) * smoothstep(0.02, 0.14, d.y) * (1.0 - smoothstep(0.55, 0.9, d.y));
     vec3 cc = mix(vec3(0.42, 0.24, 0.32), vec3(1.25, 0.58, 0.30), pow(max(s, 0.0), 2.5) * 0.8 + 0.2 * (1.0 - d.y));
     vec3 ccDay = mix(uSkyZen * 1.5 + uSkyHor * 0.6, uSkyGlow * 1.3, pow(max(dot(d, uSunDir), 0.0), 3.0)) + uAmbTop * 0.3;
@@ -136,7 +139,11 @@ void main(){
     float st = step(0.9975, hash(floor(d.xz / (d.y + 0.2) * 420.0))) * smoothstep(0.15, 0.5, d.y) * (1.0 - uEnv.x) * (1.0 - max(uWeather.x, uWeather.y));
     c += vec3(st) * 0.6;
   }
-  gl_FragColor = vec4(c * uExpo, 1.0);
+  // Clear daylight: a deeper, more saturated blue overhead (ACES greys it).
+  float clearDay = uEnv.x * (1.0 - max(uWeather.x, uWeather.y)) * (1.0 - uEnvPass * 0.5);
+  float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(c, mix(vec3(lum), c, 1.45) * 0.82, clearDay * smoothstep(-0.02, 0.2, d.y));
+  gl_FragColor = vec4(max(c, 0.0) * uExpo, 1.0);
 }`;
 
 // ------------------------------------------------------- materials -------
@@ -1078,7 +1085,9 @@ ${kind === "leaf" ? `{
   const vignette = new VignetteEffect({ offset: 0.32, darkness: 0.52 });
   const grain = new NoiseEffect({ blendFunction: BlendFunction.SOFT_LIGHT, premultiply: false });
   grain.blendMode.opacity.value = 0.06;
-  composer.addPass(new EffectPass(camera, bloom, tone, vignette, grain));
+  // A light grade after tone mapping: ACES flattens saturated daylight.
+  const sat = new HueSaturationEffect({ saturation: 0.0 }), con = new BrightnessContrastEffect({ contrast: 0.0 });
+  composer.addPass(new EffectPass(camera, bloom, tone, sat, con, vignette, grain));
   composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.MEDIUM })));
 
   let W = 0, H = 0, shown = true, lastShadow = new THREE.Vector3(1e9, 0, 0), shadowTick = 0;
@@ -1105,6 +1114,12 @@ ${kind === "leaf" ? `{
     U.uWeather.value.fromArray(weather);
     U.uTime.value = time;
     U.uExpo.value = env.exposure * 1.15;
+    // Bloom catches lamps, signals and glints; in daylight sunlit paint is
+    // already above the night threshold, so raise it and soften the spread.
+    const day = env.skyBlend * (1 - 0.6 * Math.max(weather[0], weather[1]));
+    bloom.luminanceMaterial.threshold = 0.75 + 2.4 * day;
+    bloom.intensity = 1.0 - 0.45 * day;
+    sat.saturation = 0.1 * day; con.contrast = 0.07 * day;
     // Direct light in physical units: three divides diffuse by pi.
     const sc = env.sunC, mag = Math.max(sc[0], sc[1], sc[2], 1e-4);
     sun.color.setRGB(sc[0] / mag, sc[1] / mag, sc[2] / mag, THREE.LinearSRGBColorSpace);
