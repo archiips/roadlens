@@ -21,6 +21,7 @@ import TEX from "./textures.js";
 import { buildTrees } from "./trees.js";
 import { buildTruck } from "./truck.js";
 import { buildStreetFurniture, buildClutter } from "./street.js";
+import { splitWheels, animateCar, forgetCars } from "./carmotion.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import CARS from "./cars.js";
@@ -909,6 +910,7 @@ ${kind === "leaf" ? `{
     return { g, cls: p.cls };
   });
   const pools = {};
+  let lastFrameS = 0;
   // Hand-built replacements for classic mesh sets (same frame and footprint).
   const overrides = { truck: mergeByMaterial(buildTruck(atmosphere)) };
   function take(id) {
@@ -962,7 +964,8 @@ ${kind === "leaf" ? `{
           }
           o.material = shared.get(o.material);
         });
-        templates[i] = mergeByMaterial(root);
+        const merged = mergeByMaterial(root);
+        templates[i] = splitWheels(merged) || merged;
         if (--left === 0) carsReady();
       }, e => { console.warn("RoadLens: car model failed", name, e); if (--left === 0) carsReady(); });
     });
@@ -1010,7 +1013,8 @@ ${kind === "leaf" ? `{
         root.updateMatrixWorld(true);
         const merged = mergeByMaterial(root); root.clear(); for (const c of [...merged.children]) root.add(c);
         const box = new THREE.Box3().setFromObject(root);
-        root.add(buildSensor(box));
+        const sensor = buildSensor(box);
+        if (!splitWheels(root, { extra: [sensor] })) root.add(sensor);
         overrides.ego = root; heroDone = true;
         if (pools.ego) { for (const g of pools.ego.list) scene.remove(g); delete pools.ego; }
       }, e => { heroDone = true; console.warn("RoadLens: hero car failed", e); });
@@ -1323,7 +1327,13 @@ ${kind === "leaf" ? `{
     setEnv(f.env, f.weather, f.time);
     placeCamera(f);
     // Debug: look at a sidewalk item, e.g. debug.peek = { kind: "shelter", i: 0, d: 7 }.
-    if (debug.peek?.at) {
+    if (debug.peek?.ego && f.ego) {
+      // Follow the ego: [right, forward, up] offsets in metres from its centre.
+      const [rgt, fwd, up] = debug.peek.ego, fx = Math.sin(f.ego.yaw), fz = -Math.cos(f.ego.yaw);
+      camera.position.set(f.ego.x - fz * rgt + fx * fwd, up, f.ego.z + fx * rgt + fz * fwd);
+      camera.lookAt(f.ego.x, 0.6, f.ego.z); camera.updateMatrixWorld(true);
+      f.eye = camera.position.toArray(); f.look = [f.ego.x, 0.6, f.ego.z];
+    } else if (debug.peek?.at) {
       const [x, y, z, lx, ly, lz] = debug.peek.at;
       camera.position.set(x, y, z); camera.lookAt(lx, ly, lz); camera.updateMatrixWorld(true);
       f.eye = [x, y, z]; f.look = [lx, ly, lz];
@@ -1348,12 +1358,19 @@ ${kind === "leaf" ? `{
     // Actors.
     for (const P of Object.values(pools)) { for (let k = P.used; k < P.list.length; k++) if (!P.list[k].userData.fixed) P.list[k].visible = false; P.used = 0; }
     ground.visible = true; wheelGrp.visible = true;
-    for (const [M, id] of f.inst) {
+    const nowS = performance.now() / 1000, dtS = Math.min(0.1, Math.max(0, nowS - (lastFrameS || nowS))); lastFrameS = nowS;
+    const seen = new Set();
+    for (const [M, id, actor] of f.inst) {
       if (!setGeo[id]) continue;
       if (id !== "ego" && (M[12] - eye[0]) ** 2 + (M[14] - eye[2]) ** 2 > 300 * 300) continue;   // far traffic
       const grp = take(id);
       grp.matrix.fromArray(M); grp.matrixWorldNeedsUpdate = true;
+      if (debug.carMotion !== false && /^(car|ego)/.test(id)) {
+        const key = actor?.ego ? "ego" : Number.isFinite(+actor?.id) ? "c" + actor.id : null;
+        if (key) { seen.add(key); animateCar(grp, key, M, dtS, nowS); }
+      }
     }
+    if (Math.random() < 0.01) forgetCars(seen);
     for (const P of Object.values(pools)) for (let k = P.used; k < P.list.length; k++) if (!P.list[k].userData.fixed) P.list[k].visible = false;
     wheelGrp.matrix.fromArray(f.wheelM); wheelGrp.matrixWorldNeedsUpdate = true;
     updateDyn(walkersMesh, f.walkers); updateDyn(gondolaMesh, f.gondola);
