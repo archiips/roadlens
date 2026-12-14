@@ -1,0 +1,732 @@
+/* RoadLens realistic renderer for Port Meridian.
+ *
+ * window.createCityBeauty(canvas, data) -> { frame(f), visible(on) }
+ *
+ * city-world.js still owns the layout, motion, cameras and every analytic
+ * overlay. It hands this renderer the same static geometry (15 floats a
+ * vertex: position, normal, colour, material vec4, uv), its mesh sets, and
+ * each frame's exact projection, view, environment and actor transforms.
+ * This file only changes how that world looks: physically based materials
+ * with CC0 Poly Haven textures, image-based sky light, a camera-following sun
+ * shadow, planar reflections on wet asphalt, ambient occlusion, bloom and a
+ * filmic grade. Nothing here feeds back into perception or the story.
+ */
+import * as THREE from "three";
+import {
+  EffectComposer, RenderPass, EffectPass, BloomEffect, SMAAEffect, SMAAPreset, ToneMappingEffect,
+  ToneMappingMode, VignetteEffect, NoiseEffect, BlendFunction
+} from "postprocessing";
+import { N8AOPostPass } from "n8ao";
+import TEX from "./textures.js";
+
+const STRIDE = 15;
+
+// ---------------------------------------------------------------- GLSL ----
+const COMMON = /* glsl */`
+uniform vec3 uSun, uSunC, uSunDir, uSkyZen, uSkyHor, uSkyGlow, uAmbTop, uAmbBot, uAmbSide;
+uniform vec4 uEnv, uWeather; uniform float uTime, uExpo;
+float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+float fbm(vec2 p){ return vnoise(p) * .5 + vnoise(p * 2.03 + 1.7) * .25 + vnoise(p * 4.11 + 3.1) * .125 + vnoise(p * 8.3 + 5.3) * .0625; }
+float band(float x, float a, float b, float w){ return smoothstep(a - w, a + w, x) - smoothstep(b - w, b + w, x); }
+vec3 haze(vec3 d){
+  float h = d.y, s = max(dot(d, uSun), 0.0);
+  vec3 c = mix(vec3(.024,.108,.20),vec3(.001,.004,.018),smoothstep(-.05,.38,h));
+  c += vec3(.045,.032,.048)*exp(-abs(h)*10.)*s;
+  float sd = max(dot(d, uSunDir), 0.0);
+  vec3 day = mix(uSkyHor, uSkyZen, smoothstep(-0.02, 0.55, h));
+  day += uSkyGlow * (pow(sd, 5.0) * exp(-max(h, 0.0) * 2.5) * 0.9 + pow(sd, 90.0) * 0.6);
+  day = mix(day, uSkyHor * 0.55 + uAmbBot * 0.4, 1.0 - smoothstep(-0.25, 0.0, h));
+  c = mix(c, day, uEnv.x);
+  float low = exp(-max(h, 0.0) * 5.0);
+  float g = dot(uSkyHor * 0.45 + uSkyZen * 0.35 + uAmbTop * 0.2, vec3(0.333));
+  vec3 rainC = mix(vec3(.026,.034,.046) * (.55 + .45 * low), vec3(g) * vec3(.9, .95, 1.05) * (.8 + .25 * low), uEnv.x);
+  c = mix(c, rainC, uWeather.x * mix(.6, .85, uEnv.x));
+  float glow = pow(max(dot(d,normalize(vec3(.14,.08,-1.))),0.),8.) * (1.0 - uEnv.x);
+  vec3 mist = mix(vec3(.032,.061,.107),vec3(.16,.101,.087),low);
+  vec3 mistDay = vec3(g * 1.05) * vec3(1.0, .98, .95) * (.85 + .2 * low) + uSkyGlow * pow(sd, 4.0) * .25;
+  c = mix(c, mix(mist+vec3(.31,.114,.048)*glow*low, mistDay, uEnv.x), uWeather.y*.93);
+  return c;
+}
+float fogAmount(vec3 P, vec3 cam){ float d = max(length(P - cam) - 5.0 - uWeather.y * 3.0, 0.0); float k = 0.0011 + uWeather.x * 0.0034 + uWeather.y * 0.0118;
+  return clamp(1.0 - exp(-d * k * exp(-max(P.y, 0.0) * (0.005 + uWeather.y * 0.012))), 0.0, 1.0); }
+const vec3 LAMPC = vec3(1.0, .55, .24);
+float lampD, lampS;
+void streetLamps(vec3 P, vec3 N, vec3 V, float pw){
+  lampD = 0.0; lampS = 0.0;
+  if (abs(P.x) > 380.0 || abs(P.z) > 380.0) return;
+  for (int a = 0; a < 2; a++) {
+    float u = a == 0 ? P.x : P.z, v = a == 0 ? P.z : P.x;
+    float c = clamp(floor(u / 120.0 + 0.5) * 120.0, -360.0, 360.0);
+    float ph = a == 0 ? 24.0 : 6.0;
+    float k = ph + 36.0 * floor((v - ph) / 36.0 + 0.5);
+    if (abs(k - floor(k / 120.0 + 0.5) * 120.0) < 18.0 || abs(k) > 366.0) continue;
+    for (int sd = 0; sd < 2; sd++) {
+      float sg = sd == 0 ? -1.0 : 1.0;
+      vec3 L = a == 0 ? vec3(c + sg * 8.8, 6.75, k) : vec3(k, 6.75, c + sg * 8.8);
+      vec3 d = L - P; float r2 = dot(d, d); vec3 l = d * inversesqrt(r2);
+      float att = smoothstep(0.15, 0.8, l.y) / (1.0 + r2 * 0.045);
+      lampD += att * max(dot(N, l), 0.0);
+      lampS += att * pow(max(dot(N, normalize(l + V)), 0.0), pw) * step(0.0, dot(N, l));
+    }
+  }
+  lampD *= uEnv.z; lampS *= uEnv.z;
+}
+// Interior mapping: a box room behind each window, seen through the glass.
+// pos = point on the window plane in room metres (x across, y up), dir in
+// the same frame with z going into the building. Returns surface colour and
+// writes a 0..1 "light" term for the ceiling fixture.
+vec3 roomInterior(vec2 pos, vec3 dir, vec2 size, float depth, float seed, out float ceilLight){
+  vec3 o = vec3(pos, 0.0);
+  vec3 tq = (vec3(dir.x > 0.0 ? size.x : 0.0, dir.y > 0.0 ? size.y : 0.0, depth) - o) / dir;
+  float tt = min(min(tq.x, tq.y), tq.z);
+  vec3 h = o + dir * tt;
+  float s1 = hash(vec2(seed, 3.7)), s2 = hash(vec2(seed, 9.1));
+  vec3 wallC = mix(vec3(.62, .58, .52), mix(vec3(.55, .62, .66), vec3(.7, .6, .48), s2), s1);
+  vec3 c; ceilLight = 0.0;
+  if (tt == tq.z) {           // back wall: a door or picture, a desk silhouette
+    c = wallC * (0.75 + 0.25 * step(0.35, fract(h.x / size.x * 2.0 + s1)));
+    float desk = step(h.y, 0.85) * step(0.2, h.y) * step(abs(h.x - size.x * (0.3 + 0.4 * s2)), 0.7);
+    c = mix(c, vec3(.08, .06, .05), desk * 0.8);
+  } else if (tt == tq.y) {
+    if (dir.y > 0.0) { c = vec3(.75); ceilLight = exp(-length(h.xz - vec2(size.x * .5, depth * .55)) * .9); }
+    else c = mix(vec3(.2, .14, .09), vec3(.32, .3, .28), s2) * (0.8 + 0.2 * step(0.5, fract(h.z * 1.3)));
+  } else c = wallC * 0.85;
+  c *= 0.55 + 0.45 * smoothstep(depth, 0.0, h.z);   // darker at the back
+  return c;
+}
+// World-space detail normal from a packed (xy normal, roughness) texture.
+vec3 detailNormal(vec3 N, vec3 T, vec4 d, float k){
+  vec2 xy = (d.xy * 2.0 - 1.0) * k;
+  vec3 B = normalize(cross(N, T));
+  return normalize(N + T * xy.x + B * xy.y);
+}
+`;
+
+// Sky: a back-facing dome that follows whichever camera is rendering.
+const SKY_VS = /* glsl */`
+varying vec3 vDir;
+void main(){ vDir = position; vec4 w = modelMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * viewMatrix * w; gl_Position.z = gl_Position.w; }`;
+const SKY_FS = /* glsl */`
+${COMMON}
+varying vec3 vDir; uniform float uEnvPass;
+void main(){
+  vec3 d = normalize(vDir);
+  vec3 c = haze(d);
+  float s = dot(d, uSun);
+  c += mix(vec3(1.2, 1.45, 1.8), vec3(26.0, 20.0, 13.0) * (1.0 - 0.9 * max(uWeather.x, uWeather.y)), uEnv.x * step(0.0, uSunDir.y)) * smoothstep(0.99955, 0.99975, s) * (1.0 - uEnvPass * 0.7);
+  if (d.y > 0.0) {
+    vec2 uv = d.xz / (d.y + 0.08) * vec2(0.55, 1.6) + vec2(uTime * 0.006, 0.0);
+    float n = fbm(uv * 1.1);
+    float cover = 0.52 - uWeather.x * 0.22 - uWeather.y * 0.1;
+    float cl = smoothstep(cover, cover + 0.26, n) * smoothstep(0.02, 0.14, d.y) * (1.0 - smoothstep(0.55, 0.9, d.y));
+    vec3 cc = mix(vec3(0.42, 0.24, 0.32), vec3(1.25, 0.58, 0.30), pow(max(s, 0.0), 2.5) * 0.8 + 0.2 * (1.0 - d.y));
+    vec3 ccDay = mix(uSkyZen * 1.5 + uSkyHor * 0.6, uSkyGlow * 1.3, pow(max(dot(d, uSunDir), 0.0), 3.0)) + uAmbTop * 0.3;
+    c = mix(c, mix(cc, ccDay, uEnv.x), cl * mix(0.03, 0.55, uEnv.x));
+    // Night: a faint star field above the city glow.
+    float st = step(0.9975, hash(floor(d.xz / (d.y + 0.2) * 420.0))) * smoothstep(0.15, 0.5, d.y) * (1.0 - uEnv.x) * (1.0 - max(uWeather.x, uWeather.y));
+    c += vec3(st) * 0.6;
+  }
+  gl_FragColor = vec4(c * uExpo, 1.0);
+}`;
+
+// ------------------------------------------------------- materials -------
+// One physically based material per material class from city-world.js. The
+// surface block decides albedo, roughness, metalness, normal and emission
+// from the vertex colour, material vector and world position.
+const SURFACE = {
+  // Ground: asphalt streets with markings, plazas and parkland. Wet roads
+  // pick up the planar reflection.
+  G: /* glsl */`
+    vec2 p = P.xz;
+    bool inGrid = abs(p.x) <= 370.0 && abs(p.y) <= 370.0;
+    float cx = clamp(floor(p.x / 120.0 + 0.5) * 120.0, -360.0, 360.0), cz = clamp(floor(p.y / 120.0 + 0.5) * 120.0, -360.0, 360.0);
+    float dx = p.x - cx, dz = p.y - cz;
+    bool rv = inGrid && abs(dx) < 10.0, rh = inGrid && abs(dz) < 10.0;
+    if (rv || rh) {
+      vec2 tuv = p / 5.0;
+      vec3 ta = texture2D(tAsphaltA, tuv).rgb;
+      vec4 td = texture2D(tAsphaltD, tuv);
+      float macro = fbm(p * 0.06);
+      alb = ta * vec3(0.62, 0.62, 0.66) * (0.8 + 0.4 * macro);
+      float m = 0.0, y = 0.0, aw = max(fwidth(p.x) + fwidth(p.y), 0.01);
+      if (rv != rh) {
+        float a = rv ? abs(dx) : abs(dz), along = rv ? p.y : p.x, across = rv ? p.x : p.y;
+        float toX = rv ? abs(dz) : abs(dx);
+        float sgnA = rv ? dx : dz, sgnB = rv ? dz : dx;
+        bool zebra = toX > 11.0 && toX < 15.0;
+        if (zebra) m = step(fract(across / 1.15), 0.55) * step(a, 9.4);
+        else {
+          y = band(a, 0.12, 0.32, aw);
+          m = band(a, 4.88, 5.12, aw) * step(fract(along / 9.0), 0.5) + band(a, 8.75, 8.95, aw);
+          if (toX > 15.2 && toX < 15.8 && sgnA * sgnB * (rv ? 1.0 : -1.0) > 0.0) m = 1.0;
+        }
+      }
+      // Tyre tracks: cleaner, darker bands where wheels run.
+      float lane = rv ? abs(dx) : abs(dz);
+      float track = (band(lane, 1.4, 2.3, .4) + band(lane, 3.2, 4.1, .4) + band(lane, 6.0, 6.9, .4) + band(lane, 7.7, 8.6, .4)) * (rv != rh ? 1.0 : 0.0);
+      alb *= 1.0 - 0.18 * track;
+      float wear = (0.55 + 0.45 * vnoise(p * 1.7)) * (0.75 + 0.25 * td.b);
+      alb = mix(alb, vec3(0.78), clamp(m, 0.0, 1.0) * wear);
+      alb = mix(alb, vec3(0.75, 0.52, 0.08), clamp(y, 0.0, 1.0) * wear);
+      rough = mix(0.62 + 0.3 * td.b, 0.45, clamp(m + y, 0.0, 1.0));
+      // Wetness: rain soaks everything, otherwise damp gutters and puddles.
+      float puddle = smoothstep(0.55, 0.72, fbm(p * 0.11 + 4.0) + track * 0.12 - (rv ? smoothstep(8.0, 9.8, abs(dx)) : smoothstep(8.0, 9.8, abs(dz))) * -0.25);
+      wet = clamp(max(uWeather.x * (0.65 + 0.35 * puddle), 0.22 + 0.55 * puddle) - uWeather.y * 0.1, 0.0, 1.0);
+      nW = detailNormal(nW, vec3(1.0, 0.0, 0.0), td, 0.55 * (1.0 - wet));
+      reflK = 1.0;
+    } else if (inGrid) {
+      vec2 tuv = p / 3.0;
+      alb = vColor.rgb * texture2D(tPaverA, tuv).rgb * 1.4;
+      vec4 td = texture2D(tPaverD, tuv);
+      rough = 0.7 + 0.25 * td.b; nW = detailNormal(nW, vec3(1.0, 0.0, 0.0), td, 0.5);
+      wet = uWeather.x * 0.6;
+    } else {
+      float n = fbm(p * 0.04);
+      alb = mix(vec3(0.05, 0.075, 0.03), vec3(0.09, 0.08, 0.05), n) * (0.75 + 0.5 * vnoise(p * 0.7));
+      rough = 0.92; wet = uWeather.x * 0.3;
+    }
+    aoK = 1.0;
+  `,
+  // Sidewalks, plazas, kerbs.
+  P: /* glsl */`
+    if (t == 3) {
+      vec2 ts = vec2(vMat.y, vMat.z > 0.0 ? vMat.z : vMat.y);
+      vec2 tuv = P.xz / (ts * 2.0);
+      vec3 ta = texture2D(tPaverA, tuv).rgb;
+      vec4 td = texture2D(tPaverD, tuv);
+      alb = vColor.rgb * ta * 1.55;
+      if (nW.y < 0.5) alb = vColor.rgb * 0.75;
+      rough = 0.62 + 0.3 * td.b;
+      nW = nW.y > 0.5 ? detailNormal(nW, vec3(1.0, 0.0, 0.0), td, 0.7) : nW;
+    } else {
+      vec2 tuv = (abs(nW.y) > 0.5 ? P.xz : vec2(P.x + P.z, P.y)) / 3.0;
+      alb = vColor.rgb * (0.7 + 0.6 * texture2D(tConcA, tuv).r);
+      if (vMat.y > 0.5) alb *= 0.85 + 0.3 * step(0.5, fract(P.x / 6.0));
+      rough = 0.85;
+    }
+    wet = uWeather.x * (nW.y > 0.5 ? 0.75 : 0.3);
+  `,
+  // Masonry and painted facades with punched windows.
+  W: /* glsl */`
+    float hseed = fract(vMat.w * 7.13);
+    vec3 T = normalize(cross(vec3(0.0, 1.0, 0.0), nW + vec3(0.0001)));
+    if (nW.y > 0.6) {
+      vec2 tuv = P.xz / 4.0;
+      alb = vColor.rgb * 0.5 * (0.55 + 0.6 * texture2D(tConcA, tuv).r) * (0.85 + 0.3 * vnoise(P.xz * 0.3));
+      rough = 0.9; wet = uWeather.x * 0.5;
+    } else {
+      float fh = vMat.y, sp = vMat.z, seed = vMat.w; bool shops = sp > 50.0; if (shops) sp -= 100.0;
+      vec2 g = vec2(vCityUv.x / sp, vCityUv.y / fh), cell = floor(g), f = fract(g), w = fwidth(g);
+      float lod = clamp((max(w.x, w.y) - 0.18) * 3.0, 0.0, 1.0);
+      float hh = hash(cell + seed * 131.7);
+      // Wall material: brick, render or concrete, chosen by the building seed.
+      vec2 wuv = vec2(vCityUv.x, vCityUv.y) / 2.2;
+      vec3 brickA = texture2D(tBrickA, wuv).rgb; vec4 brickD = texture2D(tBrickD, wuv);
+      vec3 plA = texture2D(tPlasterA, wuv * 0.6).rgb; vec4 plD = texture2D(tPlasterD, wuv * 0.6);
+      float isBrick = step(0.45, hseed) * step(vColor.r, vColor.g * 1.6 + 0.12) * 0.0 + step(0.62, hseed);
+      vec3 wallTex = mix(plA * 1.5, brickA * 1.9, isBrick);
+      vec4 wallD = mix(plD, brickD, isBrick);
+      vec3 wall = vColor.rgb * wallTex * (0.92 + 0.12 * hash(vec2(cell.y, seed)));
+      float detailK = 1.0 - lod;
+      // Cornices, sills, pilasters, street grime.
+      wall *= 1.0 - 0.25 * band(f.y, 0.88, 0.97, w.y);
+      wall *= 1.0 + 0.2 * band(f.y, 0.255, 0.3, w.y) * detailK;
+      wall *= 1.0 + 0.08 * (1.0 - band(f.x, 0.06, 0.94, w.x)) * detailK;
+      wall *= 0.7 + 0.3 * smoothstep(0.0, 3.5, P.y);
+      wall *= 0.85 + 0.15 * fbm(vec2(vCityUv.x * 0.15, P.y * 0.08) + seed);   // weathering streaks
+      float win = (smoothstep(0.2 - w.x, 0.2 + w.x, f.x) - smoothstep(0.8 - w.x, 0.8 + w.x, f.x)) *
+                  (smoothstep(0.3 - w.y, 0.3 + w.y, f.y) - smoothstep(0.86 - w.y, 0.86 + w.y, f.y));
+      float lit = step(hh, 0.1 + 0.16 * fract(seed * 7.3)) * step(1.0, cell.y);
+      vec3 office = mix(vec3(1.0, .58, .26), vec3(.55, .78, 1.0), step(.6, hash(vec2(cell.y, seed))));
+      float blind = mix(.25, 1., smoothstep(.12, .3, f.y)) * (.65 + .35 * step(fract(g.y * 14.), .78));
+      if (shops && vCityUv.y < 4.9) {
+        float sx = fract(vCityUv.x / (sp * 2.0)), sw = fwidth(vCityUv.x / (sp * 2.0));
+        float shopWin = (smoothstep(0.08 - sw, 0.08 + sw, sx) - smoothstep(0.92 - sw, 0.92 + sw, sx)) * band(vCityUv.y, 0.6, 3.3, 0.03);
+        float signB = band(vCityUv.y, 3.7, 4.5, 0.03) * (smoothstep(0.1, 0.12, sx) - smoothstep(0.88, 0.9, sx));
+        float sh2 = hash(vec2(floor(vCityUv.x / (sp * 2.0)), seed * 17.0));
+        win = shopWin; lit = step(0.3, sh2) * (0.6 + 0.4 * fract(vCityUv.x * 0.37 + sh2 * 5.0));
+        office = mix(vec3(1.0, .72, .45), vec3(.9, .95, 1.0), step(.7, sh2)); blind = 1.0;
+        vec3 signC = mix(mix(vec3(0.6, 0.06, 0.04), vec3(0.03, 0.25, 0.2), step(0.6, sh2)), vec3(0.08, 0.1, 0.25), step(0.85, sh2));
+        wall = mix(wall * 0.8, signC, signB * 0.85);
+        emis += signC * signB * 1.6 * step(0.5, sh2) * mix(.15, 1.0, uEnv.w);
+      }
+      win = mix(win, 0.35, lod);
+      alb = mix(wall, vec3(0.012, 0.014, 0.018), win);
+      rough = mix(0.55 + 0.4 * wallD.b, 0.03, win);
+      metal = 0.0;
+      spec = mix(0.5, 1.0, win);
+      // Rooms behind the glass, in metres. Shops are deeper and taller.
+      vec3 Bv = vec3(0.0, 1.0, 0.0);
+      vec3 rd = vec3(dot(-V, T), dot(-V, Bv), max(dot(V, nW), 0.05));
+      vec2 rsize = shops && vCityUv.y < 4.9 ? vec2(sp * 2.0, 4.6) : vec2(sp, fh);
+      vec2 rpos = shops && vCityUv.y < 4.9 ? vec2(fract(vCityUv.x / (sp * 2.0)) * sp * 2.0, vCityUv.y) : vec2(f.x * sp, f.y * fh);
+      float cl;
+      vec3 room = roomInterior(rpos, normalize(rd), rsize, shops && vCityUv.y < 4.9 ? 7.0 : 4.5, hh * 91.0 + seed, cl);
+      float night = mix(.05, 1.0, uEnv.w);
+      // Unlit rooms only see daylight through the window; lit rooms glow warm.
+      vec3 dayIn = room * (uAmbTop * 0.35 + uSunC * 0.04);
+      vec3 lampIn = room * office * (0.35 + cl * 1.4) * (.6 + hh * .8);
+      vec3 inside = dayIn + lampIn * lit * night * (shops ? 0.55 : 1.0);
+      // Curtains or blinds on some windows.
+      float curtain = step(0.72, hash(cell + seed * 3.1)) * (1.0 - smoothstep(0.45, 0.5, abs(f.x - 0.5) + (1.0 - f.y) * 0.1));
+      inside = mix(inside, office * (0.06 + 0.5 * lit * night) * vec3(1.0, 0.9, 0.8) * blind, curtain * 0.85 * (shops ? 0.0 : 1.0));
+      emis += inside * win * (1.0 - lod * 0.5) + office * lit * night * 0.25 * lod * win;
+      nW = detailNormal(nW, T, wallD, 0.9 * (1.0 - win) * detailK);
+      wet = uWeather.x * 0.25 * (1.0 - win);
+      glassK = win;
+    }
+  `,
+  // Glass curtain walls on towers.
+  C: /* glsl */`
+    vec3 T = normalize(cross(vec3(0.0, 1.0, 0.0), nW + vec3(0.0001)));
+    if (nW.y > 0.6) {
+      alb = vColor.rgb * 0.4 * (0.6 + 0.5 * texture2D(tConcA, P.xz / 4.0).r); rough = 0.85;
+    } else {
+      float fh = vMat.y, sp = vMat.z, seed = vMat.w; if (sp > 50.0) sp -= 100.0;
+      vec2 g = vec2(vCityUv.x / sp, vCityUv.y / fh), cell = floor(g), f = fract(g), w = fwidth(g);
+      float lod = clamp((max(w.x, w.y) - 0.18) * 3.0, 0.0, 1.0);
+      float hh = hash(cell + seed * 131.7);
+      float mull = (smoothstep(0.03, 0.03 + w.x * 1.5, f.x) - smoothstep(0.97 - w.x * 1.5, 0.97, f.x)) * smoothstep(0.2, 0.2 + w.y * 1.5, f.y);
+      mull = mix(mull, 0.85, lod);
+      float lit = step(hh, 0.12) * (1.0 - lod * 0.5);
+      vec3 office = mix(vec3(1.0, .62, .3), vec3(.6, .82, 1.0), step(.5, hash(vec2(cell.y, seed))));
+      // Slightly uneven panes so reflections break up like real glazing.
+      vec3 pane = normalize(nW + T * (hash(cell + 3.0) - 0.5) * 0.025 + vec3(0.0, (hash(cell + 7.0) - 0.5) * 0.02, 0.0));
+      alb = mix(vColor.rgb * 0.35, vColor.rgb * 0.18 + 0.01, mull);
+      metal = mix(0.85, 0.15, mull);
+      rough = mix(0.35, 0.03, mull);
+      spec = 1.0;
+      nW = mix(nW, pane, mull);
+      emis += office * lit * mull * mix(.05, 1.4, uEnv.w);
+      glassK = mull;
+    }
+  `,
+  // Street furniture, lamps, foliage, misc.
+  S: /* glsl */`
+    if (t == 5) {
+      alb = vec3(0.0); rough = 0.3;
+      float face = pow(abs(dot(nW, V)), 2.0);
+      emis = vColor.rgb * vMat.y * mix(.45, 1.0, uEnv.w) * mix(0.8, 1.6, face) * 1.6;
+      fogK = 0.6; aoK = 0.0;
+    } else if (t == 7) {
+      // Foliage: clustered leaf noise, wrap-around light and a warm backlit rim.
+      float leaf = 0.55 + 0.6 * vnoise(P.xz * 3.1 + P.y * 2.3) * (0.6 + 0.4 * vnoise(P.zy * 6.7));
+      float holes = smoothstep(0.25, 0.55, fbm(vec2(P.x + P.z, P.y) * 1.9));
+      alb = vColor.rgb * leaf * mix(0.55, 1.0, holes) * 1.1;
+      rough = 0.75;
+      vec3 bump = vec3(vnoise(P.xy * 5.0) - .5, vnoise(P.yz * 5.0) - .5, vnoise(P.zx * 5.0) - .5);
+      nW = normalize(nW + bump * 1.4);
+      float back = pow(max(dot(-V, uSun), 0.0), 3.0);
+      emis += vColor.rgb * vec3(1.0, 0.85, 0.4) * uSunC * back * 0.25;
+      transK = 1.0;
+    } else {
+      alb = vColor.rgb;
+      float lum = dot(vColor.rgb, vec3(.333));
+      bool metalish = lum < 0.3 && abs(vColor.r - vColor.b) < 0.06;
+      rough = metalish ? 0.45 : 0.65; metal = metalish ? 0.6 : 0.0;
+      alb *= 0.85 + 0.3 * vnoise(P.xz * 3.0 + P.y);
+      wet = uWeather.x * 0.4;
+    }
+  `,
+  // Vehicles, the Ferris wheel, gondolas: clear-coated paint and glass.
+  R: /* glsl */`
+    if (t == 9) { alb = vec3(0.01, 0.012, 0.016); rough = 0.02; metal = 0.0; spec = 1.0; glassK = 1.0; }
+    else {
+      alb = vColor.rgb * 0.9; rough = 0.32; metal = 0.35;
+      alb *= mix(0.55, 1.0, smoothstep(0.2, 0.85, P.y - vModelY));   // rocker and wheel-arch occlusion
+    }
+    wet = uWeather.x * 0.5;
+  `,
+  // Harbour water.
+  A: /* glsl */`
+    vec2 p = P.xz; float tt = uTime;
+    vec3 n = normalize(vec3(sin(p.x * 0.11 + tt * 0.9) * 0.05 + sin(p.y * 0.23 - tt * 1.3 + p.x * 0.05) * 0.04 + (vnoise(p * 0.35 + tt * 0.4) - 0.5) * 0.16, 1.0,
+                            cos(p.y * 0.13 - tt * 0.7) * 0.05 + sin(p.x * 0.19 + p.y * 0.07 + tt) * 0.04 + (vnoise(p.yx * 0.31 - tt * 0.37) - 0.5) * 0.16));
+    nW = n; alb = vec3(0.004, 0.012, 0.016); rough = 0.06; metal = 0.0; spec = 1.0; aoK = 0.0;
+  `
+};
+
+function makeUniforms() {
+  const v3 = () => ({ value: new THREE.Vector3() });
+  return {
+    uSun: v3(), uSunC: v3(), uSunDir: v3(), uSkyZen: v3(), uSkyHor: v3(), uSkyGlow: v3(),
+    uAmbTop: v3(), uAmbBot: v3(), uAmbSide: v3(),
+    uEnv: { value: new THREE.Vector4(1, 1, 0, 0) }, uWeather: { value: new THREE.Vector4() },
+    uTime: { value: 0 }, uExpo: { value: 1 },
+    uRefl: { value: null }, uReflMat: { value: new THREE.Matrix4() }, uReflOn: { value: 0 },
+    uEgo: { value: new THREE.Vector4() }
+  };
+}
+
+function cityMaterial(cls, U, tex) {
+  const physical = cls === "R";
+  const mat = physical
+    ? new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.06 })
+    : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 });
+  mat.side = cls === "S" || cls === "R" ? THREE.DoubleSide : THREE.FrontSide;
+  mat.customProgramCacheKey = () => "city-" + cls;
+  mat.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, U, tex);
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", `#include <common>
+attribute vec4 aMat; attribute vec2 cuv;
+flat varying vec4 vMat; varying vec3 vWPos; varying vec3 vWNor; varying vec2 vCityUv; varying float vModelY;`)
+      .replace("#include <fog_vertex>", `#include <fog_vertex>
+vMat = aMat; vCityUv = cuv;
+vec4 cityW = modelMatrix * vec4(transformed, 1.0); vWPos = cityW.xyz;
+vWNor = normalize(mat3(modelMatrix) * objectNormal); vModelY = modelMatrix[3].y;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", `#include <common>
+${COMMON}
+uniform sampler2D tAsphaltA, tAsphaltD, tPaverA, tPaverD, tBrickA, tBrickD, tPlasterA, tPlasterD, tConcA;
+uniform sampler2D uRefl; uniform mat4 uReflMat; uniform float uReflOn; uniform vec4 uEgo;
+flat varying vec4 vMat; varying vec3 vWPos; varying vec3 vWNor; varying vec2 vCityUv; varying float vModelY;
+float cityRough, cityMetal, cityWet, cityReflK, cityFogK, cityGlass, cityTrans; vec3 cityEmis, cityNormal, cityAlb;`)
+      .replace("#include <color_fragment>", `#include <color_fragment>
+{
+  int t = int(vMat.x + 0.5);
+  vec3 P = vWPos, V = normalize(cameraPosition - P);
+  vec3 nW = normalize(vWNor); if (!gl_FrontFacing && ${cls === "S" || cls === "R" ? "true" : "false"}) nW = -nW;
+  vec3 alb = vColor.rgb, emis = vec3(0.0);
+  float rough = 0.8, metal = 0.0, wet = 0.0, reflK = 0.0, fogK = 1.0, aoK = 1.0, spec = 0.5, glassK = 0.0, transK = 0.0;
+  ${SURFACE[cls]}
+  // Rain darkens porous surfaces and makes them glossy.
+  alb *= 1.0 - wet * 0.45 * (1.0 - glassK);
+  rough = mix(rough, 0.06, wet * 0.9);
+  cityRough = rough; cityMetal = metal; cityWet = wet; cityReflK = reflK; cityFogK = fogK; cityGlass = glassK; cityTrans = transK;
+  cityEmis = emis; cityNormal = nW; cityAlb = alb;
+  diffuseColor.rgb = alb;
+}`)
+      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = cityRough;")
+      .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = cityMetal;")
+      .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(cityNormal, 0.0)).xyz);")
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance = cityEmis;")
+      .replace("#include <opaque_fragment>", `
+{
+  vec3 P = vWPos, V = normalize(cameraPosition - P), N = cityNormal;
+  float ndv = max(dot(N, V), 0.0);
+  // Sodium pools under the street lamps (analytic, matches the lamp grid).
+  streetLamps(P, N, V, mix(12.0, 220.0, 1.0 - cityRough));
+  outgoingLight += cityAlb * LAMPC * lampD * 2.2 + LAMPC * lampS * (0.04 + cityWet * 0.5) * (1.0 - cityRough * 0.7);
+  ${cls === "S" ? "outgoingLight += cityAlb * LAMPC * lampD * cityTrans * 0.8;" : ""}
+  ${cls === "G" ? `
+  // Planar reflection of the street (mirror pass), blurred by roughness.
+  if (uReflOn > 0.5 && cityReflK > 0.0) {
+    vec4 rc = uReflMat * vec4(P.x, 0.0, P.z, 1.0);
+    vec2 ruv = rc.xy / rc.w + N.xz * (0.035 + cityRough * 0.05) * vec2(1.0, 1.0);
+    float lod = cityRough * 6.0;
+    vec3 refl = textureLod(uRefl, ruv, lod).rgb;
+    float fr = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
+    float edge = smoothstep(0.0, 0.04, ruv.x) * smoothstep(1.0, 0.96, ruv.x) * smoothstep(0.0, 0.04, ruv.y) * smoothstep(1.0, 0.96, ruv.y);
+    outgoingLight = mix(outgoingLight, refl, clamp(fr * 0.75 + 0.25, 0.0, 1.0) * cityWet * edge * (1.0 - cityRough * 0.6));
+  }
+  // Ego tail-light and headlight spill on the street.
+  if (uEgo.w > 0.5) {
+    vec2 d = P.xz - uEgo.xy, f = vec2(sin(uEgo.z), -cos(uEgo.z));
+    float along = dot(d, f), across = abs(dot(d, vec2(-f.y, f.x)));
+    float rear = max(0., -along - 2.);
+    outgoingLight += vec3(1., .03, .01) * (0.4 + cityWet) * exp(-abs(across - .7) * 5. - rear * .65) * step(2., -along) * 0.5;
+    outgoingLight += vec3(1.0, .88, .7) * exp(-across * across * 0.18 - pow(max(along - 9.0, 0.0) * 0.07, 2.0)) * smoothstep(2.5, 6.0, along) * 0.12 * (0.3 + uEnv.z);
+  }` : ""}
+  outgoingLight = mix(outgoingLight, haze(-V), fogAmount(P, cameraPosition) * cityFogK);
+  outgoingLight *= uExpo;
+}
+#include <opaque_fragment>`);
+  };
+  return mat;
+}
+
+// ------------------------------------------------------- geometry -------
+function interleaved(v, i, usage) {
+  const g = new THREE.BufferGeometry();
+  const buf = new THREE.InterleavedBuffer(v, STRIDE);
+  if (usage) buf.setUsage(usage);
+  g.setAttribute("position", new THREE.InterleavedBufferAttribute(buf, 3, 0));
+  g.setAttribute("normal", new THREE.InterleavedBufferAttribute(buf, 3, 3));
+  g.setAttribute("color", new THREE.InterleavedBufferAttribute(buf, 3, 6));
+  g.setAttribute("aMat", new THREE.InterleavedBufferAttribute(buf, 4, 9));
+  g.setAttribute("cuv", new THREE.InterleavedBufferAttribute(buf, 2, 13));
+  const idx = new THREE.BufferAttribute(i, 1);
+  if (usage) idx.setUsage(usage);
+  g.setIndex(idx);
+  return g;
+}
+
+// ------------------------------------------------------- renderer -------
+function createCityBeauty(canvas, data) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, stencil: false, depth: true, powerPreference: "high-performance" });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+
+  const U = makeUniforms();
+  const loader = new THREE.TextureLoader();
+  const load = (src, srgb) => {
+    const t = loader.load(src);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    return t;
+  };
+  const tex = {
+    tAsphaltA: { value: load(TEX.asphalt_02.albedo, true) }, tAsphaltD: { value: load(TEX.asphalt_02.detail) },
+    tPaverA: { value: load(TEX.square_concrete_pavers.albedo, true) }, tPaverD: { value: load(TEX.square_concrete_pavers.detail) },
+    tBrickA: { value: load(TEX.red_brick_03.albedo, true) }, tBrickD: { value: load(TEX.red_brick_03.detail) },
+    tPlasterA: { value: load(TEX.white_plaster_rough_02.albedo, true) }, tPlasterD: { value: load(TEX.white_plaster_rough_02.detail) },
+    tConcA: { value: load(TEX.concrete_wall_008.albedo, true) }
+  };
+  const MATS = {};
+  for (const c of ["W", "C", "S", "R", "P", "A", "G"]) MATS[c] = cityMaterial(c, U, tex);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.3, 6000);
+
+  // Sky dome (also the source of image-based light).
+  const skyMat = new THREE.ShaderMaterial({ uniforms: Object.assign({ uEnvPass: { value: 0 } }, U), vertexShader: SKY_VS, fragmentShader: SKY_FS, side: THREE.BackSide, depthWrite: false });
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(3000, 48, 24), skyMat);
+  sky.frustumCulled = false; sky.renderOrder = -1000;
+  sky.onBeforeRender = (r, s, cam) => sky.position.setFromMatrixPosition(cam.matrixWorld);
+  scene.add(sky);
+
+  // Environment probe rendered from the same sky.
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  const envSkyMat = skyMat.clone(); envSkyMat.uniforms = Object.assign({}, U, { uEnvPass: { value: 1 } });
+  const envSky = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), envSkyMat);
+  envScene.add(envSky);
+  let envRT = null, envKey = "";
+
+  // Sun / moon.
+  const sun = new THREE.DirectionalLight(0xffffff, 1);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(4096, 4096);
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06; sun.shadow.radius = 2;
+  scene.add(sun); scene.add(sun.target);
+
+  // Static city: one shared buffer, one mesh per chunk for culling.
+  const statGeoBase = interleaved(data.all, data.allIdx);
+  const chunkMeshes = [];
+  for (const c of data.chunks) {
+    const g = new THREE.BufferGeometry();
+    for (const k of ["position", "normal", "color", "aMat", "cuv"]) g.setAttribute(k, statGeoBase.getAttribute(k));
+    g.setIndex(statGeoBase.index);
+    g.setDrawRange(c.first, c.count);
+    const mn = new THREE.Vector3(...c.min), mx = new THREE.Vector3(...c.max);
+    g.boundingBox = new THREE.Box3(mn, mx);
+    g.boundingSphere = new THREE.Sphere(mn.clone().add(mx).multiplyScalar(0.5), mn.distanceTo(mx) / 2 + 0.5);
+    const m = new THREE.Mesh(g, MATS[c.cls]);
+    m.castShadow = c.cls !== "A"; m.receiveShadow = true;
+    m.matrixAutoUpdate = false; m.userData.chunk = c;
+    scene.add(m); chunkMeshes.push(m);
+  }
+
+  // Mesh sets (cars, truck, ego, wheel, ground) as pooled instances.
+  const setGeo = {};
+  for (const [id, list] of Object.entries(data.sets)) setGeo[id] = list.map(p => {
+    const g = interleaved(p.v, p.i); g.computeBoundingSphere(); g.computeBoundingBox();
+    return { g, cls: p.cls };
+  });
+  const pools = {};
+  function take(id) {
+    const P = pools[id] || (pools[id] = { list: [], used: 0 });
+    if (P.used >= P.list.length) {
+      const grp = new THREE.Group(); grp.matrixAutoUpdate = false;
+      for (const { g, cls } of setGeo[id]) {
+        const m = new THREE.Mesh(g, MATS[cls]); m.castShadow = cls !== "A" && id !== "ground"; m.receiveShadow = true;
+        m.matrixAutoUpdate = false; grp.add(m);
+      }
+      scene.add(grp); P.list.push(grp);
+    }
+    const grp = P.list[P.used++]; grp.visible = true; return grp;
+  }
+  const ground = take("ground"); pools.ground.used = 0; ground.userData.fixed = true;
+  const wheelGrp = take("wheel"); pools.wheel.used = 0; wheelGrp.userData.fixed = true;
+
+  // Dynamic geometry from city-world.js (walkers, gondolas).
+  function dynMesh(cls) {
+    const m = new THREE.Mesh(new THREE.BufferGeometry(), MATS[cls]);
+    m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true; m.matrixAutoUpdate = false;
+    m.userData.cap = 0; scene.add(m); return m;
+  }
+  const walkersMesh = dynMesh("S"), gondolaMesh = dynMesh("R");
+  function updateDyn(m, pair) {
+    if (!pair) { m.visible = false; return; }
+    const [v, i] = pair;
+    m.visible = true;
+    if (m.userData.cap < v.length || m.userData.icap < i.length) {
+      m.geometry.dispose();
+      const cv = new Float32Array(Math.ceil(v.length * 1.5 / STRIDE) * STRIDE), ci = new Uint32Array(Math.ceil(i.length * 1.5));
+      m.geometry = interleaved(cv, ci, THREE.DynamicDrawUsage);
+      m.userData.cap = cv.length; m.userData.icap = ci.length;
+    }
+    const g = m.geometry, buf = g.getAttribute("position").data;
+    buf.array.set(v); buf.needsUpdate = true; buf.clearUpdateRanges?.(); buf.addUpdateRange?.(0, v.length);
+    g.index.array.set(i); g.index.needsUpdate = true; g.index.clearUpdateRanges?.(); g.index.addUpdateRange?.(0, i.length);
+    g.setDrawRange(0, i.length);
+  }
+
+  // Planar reflection for wet streets (half resolution, mipmapped).
+  const reflRT = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true });
+  const mirrorCam = new THREE.PerspectiveCamera();
+  const clipY = [new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.02)];
+  const texBias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+  U.uRefl.value = reflRT.texture;
+
+  // Post: AO, bloom, filmic tone mapping, vignette, grain, SMAA.
+  const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
+  composer.addPass(new RenderPass(scene, camera));
+  const ao = new N8AOPostPass(scene, camera, 2, 2);
+  ao.configuration.aoRadius = 3.0; ao.configuration.distanceFalloff = 1.2; ao.configuration.intensity = 2.6;
+  ao.configuration.halfRes = true; ao.configuration.depthAwareUpsampling = true; ao.configuration.gammaCorrection = false;
+  ao.setQualityMode("Medium");
+  composer.addPass(ao);
+  const bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 0.75, luminanceSmoothing: 0.25, intensity: 1.0, radius: 0.72 });
+  const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
+  const vignette = new VignetteEffect({ offset: 0.32, darkness: 0.52 });
+  const grain = new NoiseEffect({ blendFunction: BlendFunction.SOFT_LIGHT, premultiply: false });
+  grain.blendMode.opacity.value = 0.06;
+  composer.addPass(new EffectPass(camera, bloom, tone, vignette, grain));
+  composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.HIGH })));
+
+  let W = 0, H = 0, shown = true, lastShadow = new THREE.Vector3(1e9, 0, 0), shadowTick = 0;
+  function resize(scale) {
+    const w = Math.max(1, canvas.clientWidth || 2), h = Math.max(1, canvas.clientHeight || 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cap = Math.sqrt(3.6e6 / (w * h * dpr * dpr));
+    const k = dpr * Math.min(1, cap) * (scale || 1);
+    const w2 = Math.max(2, Math.round(w * k)), h2 = Math.max(2, Math.round(h * k));
+    if (w2 !== W || h2 !== H) {
+      W = w2; H = h2;
+      renderer.setPixelRatio(1); renderer.setSize(W, H, false); composer.setSize(W, H, false);
+      reflRT.setSize(Math.max(2, W >> 1), Math.max(2, H >> 1));
+    }
+  }
+
+  const tmpM = new THREE.Matrix4(), tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3();
+  function setEnv(env, weather, time) {
+    U.uSun.value.fromArray(env.light); U.uSunDir.value.fromArray(env.sunDir);
+    U.uSunC.value.fromArray(env.sunC); U.uSkyZen.value.fromArray(env.zen); U.uSkyHor.value.fromArray(env.hor);
+    U.uSkyGlow.value.fromArray(env.glow); U.uAmbTop.value.fromArray(env.ambTop); U.uAmbBot.value.fromArray(env.ambBot);
+    U.uAmbSide.value.fromArray(env.ambSide);
+    U.uEnv.value.set(env.skyBlend, env.exposure, env.lamps, env.windows);
+    U.uWeather.value.fromArray(weather);
+    U.uTime.value = time;
+    U.uExpo.value = env.exposure * 1.15;
+    // Direct light in physical units: three divides diffuse by pi.
+    const sc = env.sunC, mag = Math.max(sc[0], sc[1], sc[2], 1e-4);
+    sun.color.setRGB(sc[0] / mag, sc[1] / mag, sc[2] / mag, THREE.LinearSRGBColorSpace);
+    sun.intensity = mag * Math.PI * 0.95;
+    // Sky probe: refreshed when the hour or weather moves visibly.
+    const key = [Math.round(env.hour * 12), weather[0].toFixed(2), weather[1].toFixed(2)].join("|");
+    if (key !== envKey) {
+      envKey = key;
+      if (envRT) envRT.dispose();
+      envRT = pmrem.fromScene(envScene, 0, 0.1, 500);
+      scene.environment = envRT.texture;
+      // City light bounce at night keeps facades from going pitch black.
+      scene.environmentIntensity = 1.0 + (1.0 - env.skyBlend) * 1.5;
+    }
+  }
+
+  function placeCamera(f) {
+    camera.near = f.near || 0.3; camera.far = 6000;
+    camera.projectionMatrix.fromArray(f.proj);
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    tmpM.fromArray(f.view).invert();
+    tmpM.decompose(camera.position, camera.quaternion, camera.scale);
+    camera.updateMatrixWorld(true);
+  }
+
+  function updateShadow(f) {
+    // Follow the point the camera looks at, snapped to shadow texels.
+    const eye = f.eye, look = f.look;
+    const fwd = tmpV.set(look[0] - eye[0], 0, look[2] - eye[2]);
+    const fl = fwd.length() || 1; fwd.multiplyScalar(1 / fl);
+    const R = THREE.MathUtils.clamp(55 + eye[1] * 1.6, 60, 240);
+    const cx = eye[0] + fwd.x * R * 0.55, cz = eye[2] + fwd.z * R * 0.55;
+    const texel = (2 * R) / 4096;
+    const L = U.uSun.value;
+    const tx = Math.round(cx / texel) * texel, tz = Math.round(cz / texel) * texel;
+    sun.target.position.set(tx, 0, tz);
+    sun.position.set(tx + L.x * 600, L.y * 600, tz + L.z * 600);
+    const sc = sun.shadow.camera;
+    if (sc.right !== R) { sc.left = -R; sc.right = R; sc.top = R; sc.bottom = -R; sc.near = 50; sc.far = 1400; sc.updateProjectionMatrix(); }
+    sun.target.updateMatrixWorld(); sun.updateMatrixWorld();
+    // Re-render shadows when the view or light has moved enough.
+    tmpV2.set(tx, L.x * 1000 + L.y * 100, tz);
+    shadowTick++;
+    if (tmpV2.distanceTo(lastShadow) > 0.01 || shadowTick % 2 === 0) { renderer.shadowMap.needsUpdate = true; lastShadow.copy(tmpV2); }
+  }
+
+  function renderMirror(f) {
+    // Mirror the camera about the street plane (y = 0).
+    const p = camera.position;
+    mirrorCam.position.set(p.x, -p.y, p.z);
+    const fwd = tmpV.set(0, 0, -1).applyQuaternion(camera.quaternion);
+    const target = tmpV2.set(p.x + fwd.x, -(p.y + fwd.y), p.z + fwd.z);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion); up.y = -up.y;
+    mirrorCam.up.copy(up);
+    mirrorCam.lookAt(target);
+    mirrorCam.projectionMatrix.copy(camera.projectionMatrix);
+    mirrorCam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+    mirrorCam.near = camera.near; mirrorCam.far = camera.far;
+    mirrorCam.updateMatrixWorld(true);
+    U.uReflMat.value.copy(texBias).multiply(mirrorCam.projectionMatrix).multiply(mirrorCam.matrixWorldInverse);
+    // Hide the street and water while rendering their reflection.
+    const hidden = [];
+    for (const m of chunkMeshes) if (m.visible && (m.userData.chunk.cls === "G" || m.userData.chunk.cls === "A" || m.userData.far)) { m.visible = false; hidden.push(m); }
+    ground.visible = false;
+    U.uReflOn.value = 0;
+    renderer.clippingPlanes = clipY;
+    const sm = renderer.shadowMap.needsUpdate; renderer.shadowMap.needsUpdate = false;
+    renderer.setRenderTarget(reflRT); renderer.clear(); renderer.render(scene, mirrorCam);
+    renderer.setRenderTarget(null);
+    renderer.shadowMap.needsUpdate = sm;
+    renderer.clippingPlanes = [];
+    for (const m of hidden) m.visible = true;
+    ground.visible = true;
+    U.uReflOn.value = 1;
+  }
+
+  function frame(f) {
+    resize(f.scale);
+    setEnv(f.env, f.weather, f.time);
+    placeCamera(f);
+    const eye = f.eye;
+    // Distance culling as in the classic renderer.
+    for (const m of chunkMeshes) {
+      const c = m.userData.chunk;
+      const d = Math.max(0, Math.hypot(c.c[0] - eye[0], c.c[1] - eye[2]) - 85);
+      m.visible = d < c.reach;
+      m.userData.far = d > 260;
+      m.castShadow = c.cls !== "A" && d < 400;
+    }
+    // Actors.
+    for (const P of Object.values(pools)) { for (let k = P.used; k < P.list.length; k++) if (!P.list[k].userData.fixed) P.list[k].visible = false; P.used = 0; }
+    ground.visible = true; wheelGrp.visible = true;
+    for (const [M, id] of f.inst) {
+      if (!setGeo[id]) continue;
+      const grp = take(id);
+      grp.matrix.fromArray(M); grp.matrixWorldNeedsUpdate = true;
+    }
+    for (const P of Object.values(pools)) for (let k = P.used; k < P.list.length; k++) if (!P.list[k].userData.fixed) P.list[k].visible = false;
+    wheelGrp.matrix.fromArray(f.wheelM); wheelGrp.matrixWorldNeedsUpdate = true;
+    updateDyn(walkersMesh, f.walkers); updateDyn(gondolaMesh, f.gondola);
+    const ego = f.inst.find(e => e[2] && e[2].ego);
+    U.uEgo.value.set(f.ego.x, f.ego.z, f.ego.yaw, ego ? 1 : 0);
+    updateShadow(f);
+    renderMirror(f);
+    composer.render();
+  }
+
+  return {
+    frame,
+    visible(on) { if (on !== shown) { shown = on; canvas.style.visibility = on ? "" : "hidden"; } },
+    renderer
+  };
+}
+
+window.createCityBeauty = createCityBeauty;

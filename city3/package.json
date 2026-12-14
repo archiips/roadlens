@@ -1,0 +1,24 @@
+{
+  "name": "city3",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "build": "esbuild src/beauty.js --bundle --format=iife --minify --target=es2020 --legal-comments=none --outfile=../camera-study/city-beauty.js",
+    "textures": "node pack-textures.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "n8ao": "^2.1.1",
+    "postprocessing": "^6.39.6",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^26.1.0",
+    "sharp": "^0.35.6"
+  },
+  "private": true
+}

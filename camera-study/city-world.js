@@ -1321,7 +1321,7 @@ void main(){
   const LIT_FS = cls => `#version 300 es
 #define CLS_${cls}
 ${COMMON}
-uniform vec3 uCam; uniform sampler2DShadow uShadow; uniform vec4 uCar, uStudy; uniform float uCross, uBraking; uniform vec2 uBlock; uniform float uShadowTexel;
+uniform vec3 uCam; uniform float uOverlay; uniform sampler2DShadow uShadow; uniform vec4 uCar, uStudy; uniform float uCross, uBraking; uniform vec2 uBlock; uniform float uShadowTexel;
 in vec3 vPos, vNor, vCol; flat in vec4 vMat; in vec2 vUv; in vec4 vShadow; in vec4 vFog; in vec3 vRefl;
 out vec4 outColor;
 float shadowAt(){
@@ -1379,6 +1379,7 @@ void main(){
   float sh = shadowAt();
   vec3 col;
   float fogK = 1.0;
+  vec3 ov = vec3(0.0);   // analytic overlays only, for the realistic renderer underneath
 #if defined(CLS_W) || defined(CLS_C)
   {
     if (N.y > 0.6) {
@@ -1531,6 +1532,7 @@ void main(){
       float along=dot(d,f), across=abs(dot(d,vec2(-f.y,f.x)));
       // Straight-line stopping hypothesis. Distance is measured from the
       // front bumper. Only paint lines on the roadway, never through scenery.
+      vec3 col0 = col;
       float ahead=along-2.37;
       if(uBraking>0. && ahead>=0. && ahead<uBraking+.16 && across<1.55){
         float edge=abs(across-1.04);
@@ -1559,6 +1561,7 @@ void main(){
           col+=vec3(1.,.48,.09);
         if(uStudy.w==3. && abs(q.y+16.667)<.18 && abs(q.x)<2.)col+=vec3(.12,1.,.58);
       }
+      ov = col - col0;
       float rear = max(0.,-along-2.);
       col += vec3(1.,.018,.006)*wet*exp(-abs(across-.7)*5.-rear*.65)*step(2.,-along);
       col += vec3(.055,.16,.26)*exp(-abs(across-.8)*.72-abs(along-6.)*.18)*smoothstep(2.,4.,along);
@@ -1626,6 +1629,7 @@ void main(){
     float contour=1.-smoothstep(.0,.085,abs(fract(r*.2+.5)-.5));
     col=range*(.22+abs(dot(N,V))*.38+contour*.45)*exp(-r*.036);
   }
+  if (uOverlay > 0.5) { outColor = vec4(clamp(ov * (1.0 - vFog.a * fogK * 0.6), 0.0, 1.0), 1.0); return; }
   outColor = vec4(uStudy.w < 0. ? tonemapRaw(col) : tonemap(col), 1.0);
 }`;
   const DEPTH_VS = `#version 300 es
@@ -1847,7 +1851,7 @@ void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = exp(-r * r *
     const stat = litVAO(all, allIdx);
     const multi = gl.getExtension("WEBGL_multi_draw");
     const mdCounts = new Int32Array(chunks.length), mdOffsets = new Int32Array(chunks.length);
-    const meshSet = B => [...B.meshes.values()].filter(m => m.i.length).map(m => Object.assign(litVAO(new Float32Array(m.v), new Uint32Array(m.i)), { cls: m.cls }));
+    const meshSet = B => [...B.meshes.values()].filter(m => m.i.length).map(m => Object.assign(litVAO(new Float32Array(m.v), new Uint32Array(m.i)), { cls: m.cls, raw: m }));
     const truck = Builder(false);
     truck.color(C(0xc4cfda)).mat(8).box(-1.23,.65,-4,1.23,3.65,2.1);
     truck.color(C(0x34617c)).mat(8).box(-1.21,.4,2.1,1.21,2.92,4);
@@ -1882,6 +1886,25 @@ void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = exp(-r * r *
     const truckMesh=meshSet(truck);
     const ground = meshSet(city.G), carHi = CAR_PAINTS.map(h => meshSet(buildCar(false, h))), carLow = CAR_PAINTS.map(h => meshSet(buildCarLow(false, h))), carMesh = carHi[0], egoMesh = meshSet(buildCar(true));
     const wheel = buildWheel(), wheelMesh = meshSet(wheel.B);
+    // Realistic renderer (city-beauty.js, three.js) draws the world on a canvas
+    // underneath; this canvas then adds only the analytic overlays. ?classic
+    // keeps the original renderer. Geometry, layout and motion are shared.
+    let beauty = null;
+    if (typeof window.createCityBeauty === "function" && !/[?&]classic\b/.test(location.search)) {
+      try {
+        const under = document.createElement("canvas");
+        under.id = "worldBeauty"; under.setAttribute("aria-hidden", "true");
+        canvas.parentNode.insertBefore(under, canvas);
+        const sets = { truck: truckMesh, ground, carMesh, ego: egoMesh, wheel: wheelMesh };
+        carHi.forEach((m, k) => sets["carHi" + k] = m); carLow.forEach((m, k) => sets["carLow" + k] = m);
+        for (const [k, list] of Object.entries(sets)) list.id = k;
+        beauty = window.createCityBeauty(under, {
+          all, allIdx, chunks, points: city.points, grid: GRID, landmarks: LANDMARKS, wheel: WHEEL,
+          sets: Object.fromEntries(Object.entries(sets).map(([k, list]) => [k, list.map(m => ({ v: new Float32Array(m.raw.v), i: new Uint32Array(m.raw.i), cls: m.cls }))]))
+        });
+        canvas.classList.add("overlay");
+      } catch (e) { console.warn("RoadLens: realistic renderer unavailable, using classic", e); beauty = null; }
+    }
     const gondola = litVAO(new Float32Array(0), new Uint32Array(0), gl.DYNAMIC_DRAW);
     const staticPts = simpleVAO([[0, 3, 0], [1, 3, 12], [2, 2, 24]], 32);
     gl.bindBuffer(gl.ARRAY_BUFFER, staticPts.buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(city.points), gl.STATIC_DRAW);
@@ -2474,6 +2497,39 @@ void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = exp(-r * r *
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, walkerVAO.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, wi0, gl.DYNAMIC_DRAW);
         gl.bindVertexArray(null);
       }
+      const inst = [];
+      for(const actor of s.turn?[s.turn.actor]:(s.cars||[])){
+        const ca=Math.cos(actor.yaw), sa=Math.sin(actor.yaw);
+        // Stable paint per traffic id; distant cars use the light model.
+        const k=s.turn||!Number.isFinite(+actor.id)?0:Math.abs(Math.round(+actor.id))%CAR_PAINTS.length;
+        const far=Math.hypot(actor.x-v.eye[0],actor.z-v.eye[2])>60;
+        inst.push([new Float32Array([-ca,0,-sa,0,0,1,0,0,sa,0,-ca,0,actor.x,0,actor.z,1]),(far?carLow:carHi)[k],actor]);
+      }
+      for(const van of vans){
+        if(!van||!isFinite(van.x)||!isFinite(van.z))continue;
+        const ca=Math.cos(+van.yaw||0), sa=Math.sin(+van.yaw||0), kx=2.6/2.46, ky=3/3.73, kz=6/8.32;
+        inst.push([new Float32Array([-ca*kx,0,-sa*kx,0,0,ky,0,0,sa*kz,0,-ca*kz,0,van.x,0,van.z,1]),truckMesh,van]);
+      }
+      if(s.camera!=="driver" || scene?.lift>.12 || scene?.entry>.15)inst.push([carM,egoMesh,{x,z,yaw,speed:s.speed,braking:s.braking,ego:true}]);
+      if(scene){
+        const truckOffset=scene.shift?-5:5;
+        inst.push([new Float32Array([-1,0,0,0,0,1,0,0,0,0,-1,0,scene.x+truckOffset,0,scene.z-11,1]),truckMesh,null]);
+        if(scene.reveal){
+          const lateral=18-6*scene.seconds;
+          inst.push([new Float32Array([0,0,1,0,0,1,0,0,-1,0,0,0,scene.x+lateral,0,scene.z-40.5,1]),carMesh,null]);
+        }
+      }
+      const beautyOn = !!beauty && !(scene?.depth || s.depthView);
+      canvas.classList.toggle("overlay", beautyOn);
+      if (beauty) beauty.visible(beautyOn);
+      if (beautyOn) {
+        try {
+          beauty.frame({ proj, view, eye: v.eye, look: v.look, fov: v.fov, near: v.near, aspect, time: t, env: ENV, weather: WV, still: !!s.still,
+            hour: ENV.hour, weatherName: s.weather || "clear", inst: inst.map(([M, list, a]) => [M, list.id, a]), wheelM,
+            gondola: gi0.length ? [gv0, gi0] : null, walkers: wi0 && wi0.length ? [wv0, wi0] : null,
+            signals: s.signals || null, ego: { x, z, yaw, braking: s.braking || 0 }, scale, frameMs: avg });
+        } catch (e) { console.warn("RoadLens: realistic renderer failed, using classic", e); beauty.visible(false); beauty = null; canvas.classList.remove("overlay"); }
+      }
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, shadowTex);
       for (const cls of ORDER) {
         const { p, u: U } = lits[cls];
@@ -2497,28 +2553,9 @@ void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = exp(-r * r *
         if(U.uStudy)gl.uniform4f(U.uStudy,s.study?scene.x:x,s.study?scene.z:z,0,
           s.depthView||scene?.depth?-1:scene?.proof?0:nearby?4:scene?.layer===2?(scene.brake?3:2):scene?.layer||0);
         if (U.uShadow) gl.uniform1i(U.uShadow, 0);
+        if (U.uOverlay) gl.uniform1f(U.uOverlay, beautyOn ? 1 : 0);
         const model = (M, list) => { gl.uniformMatrix4fv(U.uModel, false, M); for (const m of list) if (m.cls === cls) { gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0); draws++; } };
-        for(const actor of s.turn?[s.turn.actor]:(s.cars||[])){
-          const ca=Math.cos(actor.yaw), sa=Math.sin(actor.yaw);
-          // Stable paint per traffic id; distant cars use the light model.
-          const k=s.turn||!Number.isFinite(+actor.id)?0:Math.abs(Math.round(+actor.id))%CAR_PAINTS.length;
-          const far=Math.hypot(actor.x-v.eye[0],actor.z-v.eye[2])>60;
-          model(new Float32Array([-ca,0,-sa,0,0,1,0,0,sa,0,-ca,0,actor.x,0,actor.z,1]),(far?carLow:carHi)[k]);
-        }
-        for(const van of vans){
-          if(!van||!isFinite(van.x)||!isFinite(van.z))continue;
-          const ca=Math.cos(+van.yaw||0), sa=Math.sin(+van.yaw||0), kx=2.6/2.46, ky=3/3.73, kz=6/8.32;
-          model(new Float32Array([-ca*kx,0,-sa*kx,0,0,ky,0,0,sa*kz,0,-ca*kz,0,van.x,0,van.z,1]),truckMesh);
-        }
-        if(s.camera!=="driver" || scene?.lift>.12 || scene?.entry>.15)model(carM,egoMesh);
-        if(scene){
-          const m=new Float32Array([-1,0,0,0,0,1,0,0,0,0,-1,0,scene.x+truckOffset,0,scene.z-11,1]);
-          model(m,truckMesh);
-          if(scene.reveal){
-            const lateral=18-6*scene.seconds;
-            model(new Float32Array([0,0,1,0,0,1,0,0,-1,0,0,0,scene.x+lateral,0,scene.z-40.5,1]),carMesh);
-          }
-        }
+        for(const [M,list] of inst)model(M,list);
         gl.uniformMatrix4fv(U.uModel, false, I);
         gl.bindVertexArray(stat.vao);
         let n = 0;
@@ -2535,7 +2572,7 @@ void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = exp(-r * r *
       }
 
       // soft contact shadows under walkers and vans
-      if ((walkers.length || vans.length) && !(scene?.depth || s.depthView)) {
+      if (!beautyOn && (walkers.length || vans.length) && !(scene?.depth || s.depthView)) {
         const bd = blotData(walkers, vans, v.eye);
         if (bd.length) {
           gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.CULL_FACE);
@@ -2548,6 +2585,7 @@ void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = exp(-r * r *
       }
       // sky behind everything
       gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
+      if (!beautyOn) {
       gl.useProgram(sky.p);
       const fw = norm(sub(v.look, v.eye)), rr = norm(cross(fw, [0, 1, 0])), uu = cross(rr, fw);
       gl.uniform3fv(sky.u.uF, fw); gl.uniform3fv(sky.u.uR, rr); gl.uniform3fv(sky.u.uU, uu);
@@ -2556,6 +2594,7 @@ void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = exp(-r * r *
       setEnv(sky.u, ENV); gl.uniform1f(sky.u.uTime, t);
       if (sky.u.uWeather) gl.uniform4fv(sky.u.uWeather, WV);
       gl.bindVertexArray(emptyVAO); gl.drawArrays(gl.TRIANGLES, 0, 3); draws++;
+      }
 
       // additive light: route guidance, destination beacon, lamps
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthFunc(gl.LESS); gl.disable(gl.CULL_FACE);
@@ -2718,7 +2757,7 @@ void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = exp(-r * r *
       setEnv(pts.u, ENV); gl.uniform1f(pts.u.uTime, t);
       if (pts.u.uWeather) gl.uniform4fv(pts.u.uWeather, WV);
       gl.uniform1f(pts.u.uPx, ch / (2 * Math.tan(v.fov / 2)));
-      gl.bindVertexArray(staticPts.vao); gl.drawArrays(gl.POINTS, 0, staticPts.count);
+      if (!beautyOn) { gl.bindVertexArray(staticPts.vao); gl.drawArrays(gl.POINTS, 0, staticPts.count); }
       const dp = [];
       const lamps={green:[.14,1,.52],amber:[1,.55,.04],red:[1,.055,.02]};
       const height={red:5.75,amber:5.48,green:5.2};
@@ -2781,7 +2820,7 @@ void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = exp(-r * r *
     return {
       render, drive, drivable: (x, z) => drivable(x, z, 0),
       landmarks: Object.fromEntries(Object.entries(LANDMARKS).map(([k, v]) => [k, { x: v[0], z: v[1] }])),
-      info: () => ({ width: cw, height: ch, scale, software, frameMs: avg, vertices: stat.verts, triangles: stat.count / 3, chunks: chunks.length, draws, drawnTriangles: tris })
+      info: () => ({ beauty: !!beauty && canvas.classList.contains("overlay"), width: cw, height: ch, scale, software, frameMs: avg, vertices: stat.verts, triangles: stat.count / 3, chunks: chunks.length, draws, drawnTriangles: tris })
     };
   }
   window.createCityWorld = createCityWorld;
