@@ -20,7 +20,7 @@ import { N8AOPostPass } from "n8ao";
 import TEX from "./textures.js";
 import { buildTrees } from "./trees.js";
 import { buildTruck } from "./truck.js";
-import { buildStreetFurniture } from "./street.js";
+import { buildStreetFurniture, buildClutter } from "./street.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import CARS from "./cars.js";
@@ -684,6 +684,7 @@ ${kind === "leaf" ? `{
   buildRooftops();
   buildCornices();
   const street = buildStreetFurniture(scene, data, atmosphere);
+  const clutter = buildClutter(scene, data, atmosphere);
   const tiles = tileInstanced(scene, 300);
   // City-wide instanced meshes have one bounding sphere, so neither the camera
   // nor the shadow pass could ever cull them. Split them into map tiles.
@@ -1224,7 +1225,7 @@ ${kind === "leaf" ? `{
   }
 
   const debug = { refl: true, ao: true, shadow: true, scale: 1, people: true, get dyn() { return dyn.k; } };
-  window.__roadlensBeauty = { debug, uniforms: U, composer, ao, renderer, scene, get people() { return people; } };
+  window.__roadlensBeauty = { debug, uniforms: U, composer, ao, renderer, scene, clutter, get people() { return people; } };
   let mirrorTick = 0, reflFresh = false;
   function renderMirror(f) {
     // Reflections only matter on wet streets; in rain refresh them every other
@@ -1280,6 +1281,13 @@ ${kind === "leaf" ? `{
     resize(debug.scale * dyn.k);   // own adaptive scale; the classic one would resize every few seconds
     setEnv(f.env, f.weather, f.time);
     placeCamera(f);
+    // Debug: look at a sidewalk item, e.g. debug.peek = { kind: "shelter", i: 0, d: 7 }.
+    if (debug.peek && clutter.kinds?.[debug.peek.kind]?.length) {
+      const [x, z, dx, dz] = clutter.kinds[debug.peek.kind][debug.peek.i || 0], d = debug.peek.d || 6, a = debug.peek.a ?? 0.5;
+      const ca = Math.cos(a), sa = Math.sin(a), vx = dx * ca - dz * sa, vz = dx * sa + dz * ca;
+      camera.position.set(x + vx * d, 1.6, z + vz * d); camera.lookAt(x, 1.0, z); camera.updateMatrixWorld(true);
+      f.eye = [camera.position.x, camera.position.y, camera.position.z]; f.look = [x, 1.0, z];
+    }
     const eye = f.eye;
     // Distance culling as in the classic renderer.
     for (const m of chunkMeshes) {
@@ -1289,6 +1297,7 @@ ${kind === "leaf" ? `{
       m.userData.far = d > 260;
       m.castShadow = c.cls !== "A" && d < 130;
     }
+    if (clutter.adMat) clutter.adMat.emissiveIntensity = 0.5 + 1.6 * Math.max(0, Math.min(1, U.uEnv.value.z));
     if (street.lensMat) street.lensMat.emissiveIntensity = 0.15 + 6 * Math.max(0, Math.min(1, f.env.lamps ?? U.uEnv.value.z));
     for (const t of tiles) t.mesh.visible = Math.hypot(t.x - eye[0], t.z - eye[2]) < t.reach;
     // Actors.
