@@ -901,7 +901,9 @@ ${kind === "leaf" ? `{
     }
     slot.busy = true; slot.root.visible = true; return slot;
   }
+  const gait = new Map();
   function updatePeople(f) {
+    if (gait.size > 3000) gait.clear();
     for (const p of people.pool) p.busy = false;
     let list = f.people || [];
     if (debug.demoPeople && f.ego) {
@@ -920,7 +922,14 @@ ${kind === "leaf" ? `{
       p.root.position.set(w.x, w.y, w.z);
       p.root.rotation.set(kind === "elder" ? 0 : 0, Math.PI - w.yaw, 0);
       p.root.scale.setScalar(sc);
-      const phase = w.walking ? (((w.stride / (2 * Math.PI)) % 1) + 1) % 1 : 0.24;
+      // Advance the gait by distance walked: about 1.5 m per gait cycle at
+      // adult height. The clip holds two gait cycles.
+      let g = gait.get(w.h);
+      if (!g) { g = { x: w.x, z: w.z, p: (w.h * 7) % 2 }; gait.set(w.h, g); }
+      const moved = Math.hypot(w.x - g.x, w.z - g.z);
+      if (moved < 3) g.p += moved / (1.5 * sc);
+      g.x = w.x; g.z = w.z;
+      const phase = w.walking || moved > 0.004 ? ((g.p % 2) + 2) % 2 / 2 : 0.24;
       p.mixer.setTime(phase * p.dur);
       p.umb.visible = !!f.rain && kind !== "child" && kind !== "jogger" && ((h * 57) % 1) < 0.75;
     }

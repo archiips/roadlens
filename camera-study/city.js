@@ -773,8 +773,13 @@
     return look+.87*tourAngle();
   }
   const surface=$("#world");
+  // Orbit with a right-drag on a mouse (left-drag on touch and pen), or press
+  // Shift for shift lock: the pointer is captured and steers the camera freely.
+  let locked=false;
+  surface.addEventListener("contextmenu",e=>e.preventDefault());
   surface.onpointerdown=e=>{
-    if(study||!e.isPrimary || e.button!==0)return;
+    if(study||!e.isPrimary||locked)return;
+    if(e.pointerType==="mouse"?e.button!==2:e.button!==0)return;
     start();
     look=focusAngle();showLandmark=false;
     surface.setPointerCapture(e.pointerId);
@@ -786,6 +791,21 @@
     pitch=clamp(drag.pitch+(e.clientY-drag.y)*1.8/innerHeight,-.16,.56);
   };
   surface.onlostpointercapture=()=>{drag=null;};
+  document.addEventListener("pointerlockchange",()=>{
+    const now=document.pointerLockElement===surface;
+    if(now!==locked){locked=now;notice(locked?"Shift lock on · press Shift to release":"Shift lock off");}
+  });
+  document.addEventListener("mousemove",e=>{
+    if(!locked||study)return;
+    look-=e.movementX*.0042;
+    pitch=clamp(pitch+e.movementY*.0022,-.16,.56);
+  });
+  function toggleShiftLock(){
+    if(locked){document.exitPointerLock();return;}
+    if(study||!surface.requestPointerLock)return;
+    start();look=focusAngle();showLandmark=false;
+    try{const p=surface.requestPointerLock();p&&p.catch&&p.catch(()=>{});}catch{}
+  }
   const key=e=>({ArrowUp:"w",ArrowDown:"s",ArrowLeft:"a",ArrowRight:"d"})[e.key]||e.key.toLowerCase();
   window.addEventListener("keydown",e=>{
     if(e.target.tagName==="SELECT"){
@@ -809,6 +829,7 @@
       if(k==="c")$("#view").click();
       if(k==="b"&&!intro)$("#surround").click();
       if(k==="r")recover();
+      if(e.key==="Shift")toggleShiftLock();
     }
   });
   window.addEventListener("keyup",e=>held.delete(key(e)));
@@ -1112,7 +1133,7 @@
       repaint=false;
       time+=dt;
       if(!intro)introBlend=reduced.matches?0:Math.max(0,introBlend-dt/1.85);
-      if(!drag && Math.abs(pose.speed)>1){
+      if(!drag && !locked && Math.abs(pose.speed)>1){
         look=wrap(look)*Math.exp(-4*dt);pitch*=Math.exp(-4*dt);
       }
       const down=k=>Number(held.has(k)||[...fingers.values()].includes(k));
