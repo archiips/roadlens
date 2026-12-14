@@ -2712,7 +2712,7 @@ void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = exp(-r * r *
       // Atmosphere near the camera: lamp cones on the analytic lamp grid (see
       // buildCity: heads 8.8 m off the centre line, avenue lamps at z = 24 mod 36,
       // street lamps at x = 6 mod 36) and a few steam vents in the roadway.
-      if (!(scene?.depth || s.depthView)) {
+      if (!beautyOn && !(scene?.depth || s.depthView)) {
         const ex = v.eye[0], ez = v.eye[2], R = software ? 70 : 100;
         const lamps = [];
         for (const c of GRID) for (const sg of [-1, 1]) {

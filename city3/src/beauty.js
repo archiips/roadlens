@@ -313,7 +313,14 @@ const SURFACE = {
       rough = mix(0.35, 0.03, mull);
       spec = 1.0;
       nW = mix(nW, pane, mull);
-      emis += office * lit * mull * mix(.05, 1.4, uEnv.w);
+      {
+        vec3 Tu = -T;
+        vec3 rd = normalize(vec3(dot(-V, Tu), -V.y, max(dot(V, nW), 0.05)));
+        float cl; vec3 room = roomInterior(vec2(f.x * sp, f.y * fh), rd, vec2(sp, fh), 6.0, hh * 53.0 + seed, cl);
+        float night = mix(.05, 1.0, uEnv.w);
+        vec3 inside = room * (uAmbTop * 0.25 + uSunC * 0.03) + room * office * (0.3 + cl * 1.5) * lit * night;
+        emis += inside * mull * (1.0 - lod * 0.5) * 0.85 + office * lit * mull * night * 0.2 * lod;
+      }
       glassK = mull;
     }
   `,
@@ -440,7 +447,7 @@ float cityRough, cityMetal, cityWet, cityReflK, cityFogK, cityGlass, cityTrans; 
     refl /= wsum;
     float fr = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
     float edge = smoothstep(0.0, 0.04, ruv.x) * smoothstep(1.0, 0.96, ruv.x) * smoothstep(0.0, 0.04, ruv.y) * smoothstep(1.0, 0.96, ruv.y);
-    outgoingLight = mix(outgoingLight, refl, clamp(fr * 0.75 + 0.25, 0.0, 1.0) * cityWet * edge * (1.0 - cityRough * 0.6));
+    outgoingLight = mix(outgoingLight, refl, clamp(0.1 + 0.9 * fr, 0.0, 1.0) * cityWet * edge * (1.0 - cityRough * 0.6));
   }
   // Ego tail-light and headlight spill on the street.
   if (uEgo.w > 0.5) {
@@ -585,6 +592,64 @@ ${kind === "leaf" ? `{
   }
   const trees = data.trees && data.trees.length ? buildTrees(scene, data.trees, atmosphere) : null;
   buildRooftops();
+  buildCornices();
+  // Stone cornices and parapet caps along the top edge of every masonry wall
+  // (one instance per wall quad, found from its upper triangle).
+  function buildCornices() {
+    const A = data.all, I = data.allIdx, list = [];
+    for (const c of data.chunks) {
+      if (c.cls !== "W") continue;
+      for (let k = c.first; k < c.first + c.count; k += 3) {
+        const ids = [I[k], I[k + 1], I[k + 2]].map(i => i * STRIDE);
+        if (Math.abs(A[ids[0] + 4]) > 0.1) continue;                 // vertical walls only
+        const ys = ids.map(i => A[i + 1]), top = Math.max(...ys);
+        const tops = ids.filter(i => Math.abs(A[i + 1] - top) < 0.01);
+        if (tops.length !== 2 || top < 4) continue;
+        const bot = Math.min(...ys);
+        if (top - bot < 2.5) continue;
+        const [p, q] = tops;
+        const L = Math.hypot(A[q] - A[p], A[q + 2] - A[p + 2]);
+        if (L < 1.5) continue;
+        list.push([(A[p] + A[q]) / 2, top, (A[p + 2] + A[q + 2]) / 2, Math.atan2(A[q + 2] - A[p + 2], A[q] - A[p]), L, A[p + 3], A[p + 5], A[p + 6], A[p + 7], A[p + 8]]);
+      }
+    }
+    if (!list.length) return;
+    const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
+    atmosphere(mat, "cornice");
+    // Profile: a projecting cap, a frieze band and a dentil course, in one mesh
+    // extruded along x (unit length), wall face at z = 0, outward +z.
+    const parts = [
+      new THREE.BoxGeometry(1, 0.22, 0.62).translate(0, -0.11, 0.31 - 0.02),
+      new THREE.BoxGeometry(1, 0.3, 0.38).translate(0, -0.37, 0.19 - 0.02),
+      new THREE.BoxGeometry(1, 0.12, 0.5).translate(0, -0.58, 0.25 - 0.02),
+      new THREE.BoxGeometry(1, 0.5, 0.3).translate(0, 0.25, 0.0)   // parapet above the roof line
+    ];
+    const merged = mergeBoxes(parts);
+    const im = new THREE.InstancedMesh(merged, mat, list.length);
+    const m4 = new THREE.Matrix4(), qv = new THREE.Quaternion(), sv = new THREE.Vector3(), pv = new THREE.Vector3(), col = new THREE.Color();
+    list.forEach(([x, y, z, ang, L, nx, nz, r, g, b], j) => {
+      // Local +z must point along the wall normal; local x along the edge.
+      const yaw = Math.atan2(nx, nz);
+      qv.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+      sv.set(L + 0.6, 1, 1); pv.set(x, y, z);
+      m4.compose(pv, qv, sv); im.setMatrixAt(j, m4);
+      col.setRGB(r, g, b, THREE.LinearSRGBColorSpace).multiplyScalar(1.15);
+      im.setColorAt(j, col);
+    });
+    im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im);
+  }
+  function mergeBoxes(geos) {
+    const pos = [], nor = [], idx = []; let base = 0;
+    for (const g of geos) {
+      const gi = g.index ? g.index.array : null, gp = g.attributes.position.array, gn = g.attributes.normal.array;
+      for (let i = 0; i < gp.length; i++) { pos.push(gp[i]); nor.push(gn[i]); }
+      if (gi) for (const i of gi) idx.push(base + i);
+      base += gp.length / 3;
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); out.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3)); out.setIndex(idx);
+    return out;
+  }
   // Rooftop equipment on flat roofs: AC units, water tanks, vents.
   function buildRooftops() {
     const A = data.all, I = data.allIdx, spots = { ac: [], tank: [], vent: [] };
@@ -838,7 +903,10 @@ ${kind === "leaf" ? `{
     if (tmpV2.distanceTo(lastShadow) > 0.01 || shadowTick % 2 === 0) { renderer.shadowMap.needsUpdate = true; lastShadow.copy(tmpV2); }
   }
 
+  const debug = { refl: true, ao: true };
+  window.__roadlensBeauty = { debug, uniforms: U, composer };
   function renderMirror(f) {
+    if (!debug.refl) { U.uReflOn.value = 0; return; }
     // Mirror the camera about the street plane (y = 0).
     const p = camera.position;
     mirrorCam.position.set(p.x, -p.y, p.z);
@@ -896,6 +964,7 @@ ${kind === "leaf" ? `{
     U.uEgo.value.set(f.ego.x, f.ego.z, f.ego.yaw, ego ? 1 : 0);
     updateShadow(f);
     renderMirror(f);
+    ao.enabled = debug.ao;
     composer.render();
   }
 
