@@ -786,11 +786,14 @@ ${kind === "leaf" ? `{
       placeParked();
     }
   }
+  let heroDone = false;
+  setTimeout(() => { heroDone = true; }, 6000);
   // Hero car: 2021 Tesla Model Y (tonielpro520, Sketchfab, CC BY 4.0),
   // decimated in Blender,
   // with a rebuilt roof sensor. Loaded from city-hero.js after start-up.
   {
     const tag = document.createElement("script");
+    tag.onerror = () => { heroDone = true; };
     tag.src = "city-hero.js"; tag.async = true;
     tag.onload = () => {
       const b64 = window.__roadlensHero; if (!b64) return;
@@ -818,9 +821,9 @@ ${kind === "leaf" ? `{
         root.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(root);
         root.add(buildSensor(box));
-        overrides.ego = root;
+        overrides.ego = root; heroDone = true;
         if (pools.ego) { for (const g of pools.ego.list) scene.remove(g); delete pools.ego; }
-      }, e => console.warn("RoadLens: hero car failed", e));
+      }, e => { heroDone = true; console.warn("RoadLens: hero car failed", e); });
     };
     document.head.appendChild(tag);
   }
@@ -1105,7 +1108,7 @@ ${kind === "leaf" ? `{
   renderer.compileAsync(scene, camera).catch(() => {}).then(() => { isReady = true; });
   return {
     frame,
-    ready: () => isReady,
+    ready: () => isReady && heroDone,
     peopleReady: () => people.ready,
     visible(on) { if (on !== shown) { shown = on; canvas.style.visibility = on ? "" : "hidden"; } },
     renderer

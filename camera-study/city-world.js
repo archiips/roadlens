@@ -2524,6 +2524,10 @@ void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = exp(-r * r *
           inst.push([new Float32Array([0,0,1,0,0,1,0,0,-1,0,0,0,scene.x+lateral,0,scene.z-40.5,1]),carMesh,null]);
         }
       }
+      // Until the realistic renderer has compiled and the hero car is in, show
+      // nothing rather than flashing the classic look (give up after 10 s).
+      const beautyWait = !!beauty && !!beauty.ready && !beauty.ready() && performance.now() < 10000 && !(scene?.depth || s.depthView);
+      if (beautyWait !== canvas.classList.contains("pending")) { canvas.classList.toggle("pending", beautyWait); canvas.previousElementSibling?.classList.toggle("pending", beautyWait); }
       const beautyOn = !!beauty && (!beauty.ready || beauty.ready()) && !(scene?.depth || s.depthView);
       canvas.classList.toggle("overlay", beautyOn);
       if (beauty) beauty.visible(beautyOn);
