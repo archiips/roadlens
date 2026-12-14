@@ -337,9 +337,9 @@ header strong svg{stroke-width:1.7}
 #welcome h1 span{color:var(--gold)}
 #city #welcome p{font-size:clamp(16px,1.3vw,21px);color:#f1f5f3}
 #city .transport .gold,#city #study .gold{background:var(--blue);color:#fff;border-radius:4px}
-#city #radar{border:1px solid #d7fff452;border-radius:50%;padding:3px;background:#04131ac7;box-shadow:0 0 0 4px #0b212640,0 12px 35px #0109135c}
+#city #radar{border:1px solid #c9d8ff52;border-radius:50%;padding:3px;background:#040b1ac7;box-shadow:0 0 0 4px #0b142640,0 12px 35px #0109135c}
 #mini{border-radius:50%}
-#radar span{color:#d1fff3;bottom:9%;font:600 10px ui-monospace,monospace;letter-spacing:.08em;text-shadow:0 1px 4px black}
+#radar span{color:#d6e2ff;bottom:9%;font:600 10px ui-monospace,monospace;letter-spacing:.08em;text-shadow:0 1px 4px black}
 #lessons{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
 #city #lessons button{background:transparent;min-height:39px;padding:0 3px;border:none;border-top:1px solid #dcf6f04a;border-radius:0;text-align:left;text-shadow:0 1px 6px #000;font:550 13px system-ui}
 #lessons button:before{display:inline-block;width:1.5em;content:"↗";color:#bad0cd}

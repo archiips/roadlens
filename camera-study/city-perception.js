@@ -72,9 +72,9 @@ window.cityPerception=(()=>{
   function draw(canvas,ego,{edge,seen},grid,cue){
     const ctx=canvas.getContext("2d");
     ctx.setTransform(1,0,0,1,0,0);
-    ctx.fillStyle="#07141b";ctx.fillRect(0,0,360,360);
+    ctx.fillStyle="#060d1c";ctx.fillRect(0,0,360,360);
     ctx.translate(180,180);ctx.scale(2.85,2.85);ctx.rotate(-ego.yaw);ctx.translate(-ego.x,-ego.z);
-    ctx.strokeStyle="#122931";ctx.lineWidth=20;
+    ctx.strokeStyle="#111c33";ctx.lineWidth=20;
     ctx.beginPath();
     for(const n of grid){
       ctx.moveTo(n,-370);ctx.lineTo(n,370);
@@ -85,24 +85,24 @@ window.cityPerception=(()=>{
     for(const p of edge)ctx.lineTo(p.x,p.z);
     ctx.closePath();
     const field=ctx.createRadialGradient(ego.x,ego.z,0,ego.x,ego.z,range);
-    field.addColorStop(0,"#60ffeec4");field.addColorStop(.42,"#39cbea80");field.addColorStop(1,"#307ffa30");
+    field.addColorStop(0,"#6f9dffc4");field.addColorStop(.42,"#3f74f080");field.addColorStop(1,"#2b4fe030");
     ctx.fillStyle=field;ctx.fill();
-    ctx.lineWidth=.55;ctx.strokeStyle="#82fff4aa";ctx.stroke();
+    ctx.lineWidth=.55;ctx.strokeStyle="#9cbcffaa";ctx.stroke();
     ctx.save();ctx.clip();
     for(const radius of [15,30,45,60]){
       ctx.beginPath();ctx.arc(ego.x,ego.z,radius,0,Math.PI*2);
-      ctx.strokeStyle="#9ef8ff99";ctx.lineWidth=.42;ctx.stroke();
+      ctx.strokeStyle="#a9c4ff99";ctx.lineWidth=.42;ctx.stroke();
     }
     ctx.restore();
 
     for(const b of [...seen,ego]){
       ctx.save();ctx.translate(b.x,b.z);ctx.rotate(b.yaw);
-      ctx.fillStyle=b===ego?"white":b.walker?"#ffbd62":"#84e6fa";
+      ctx.fillStyle=b===ego?"white":b.walker?"#ffbd62":"#8fb3ff";
       if(b.walker){ctx.beginPath();ctx.arc(0,0,1,0,Math.PI*2);ctx.fill();}
       else{
         const w=b===ego?1.4:b.halfWidth??1,l=b===ego?2.7:b.halfLength??2.4;
         ctx.fillRect(-w,-l,w*2,l*2);
-        ctx.fillStyle="#102432";ctx.fillRect(-w*.8,-l*.55,w*1.6,l*.4);
+        ctx.fillStyle="#0f1a33";ctx.fillRect(-w*.8,-l*.55,w*1.6,l*.4);
       }
       ctx.restore();
     }
@@ -116,7 +116,7 @@ window.cityPerception=(()=>{
     ctx.translate(180,180);
     ctx.fillStyle="#fff";ctx.beginPath();ctx.moveTo(0,-23);ctx.lineTo(6,-13);ctx.lineTo(-6,-13);ctx.fill();
     for(let i=0;i<72;i++){
-      ctx.fillStyle=i%9?"#bde5e566":"#edffff";
+      ctx.fillStyle=i%9?"#bccbe866":"#eef3ff";
       ctx.fillRect(-1,-177,2,i%9?4:10);ctx.rotate(Math.PI/36);
     }
     ctx.resetTransform();

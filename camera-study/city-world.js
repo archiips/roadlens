@@ -1755,7 +1755,7 @@ float line(float d, float w, float px){ return 1.0 - smoothstep(w, w + px, abs(d
 void main(){
   vec2 q = vPos.xz - uEgo.xy;
   float r = length(q), px = max(fwidth(r), 0.012);
-  vec3 near = vec3(0.16, 0.92, 0.80), far = vec3(0.12, 0.62, 0.95);
+  vec3 near = vec3(0.30, 0.55, 1.0), far = vec3(0.18, 0.34, 0.98);
   vec3 c = mix(near, far, smoothstep(6.0, 60.0, r));
   float wash = (0.028 + 0.045 * (1.0 - smoothstep(8.0, 60.0, r))) * smoothstep(3.2, 6.5, r);
   float arcs = 0.0;
@@ -1771,7 +1771,7 @@ void main(){
   float d = vData.x, hit = vData.y, dpx = max(fwidth(d), 0.01);
   float contour = hit * (line(d, 0.04, dpx * 1.3) * 0.75 + exp(-d * 1.6) * 0.22);
   float open = 1.0 - (1.0 - hit) * exp(-d * 0.6) * 0.9;
-  vec3 hot = vec3(0.55, 1.0, 0.95);
+  vec3 hot = vec3(0.68, 0.82, 1.0);
   vec3 col = c * ((wash + pulse) * open + arcs) + mix(c, hot, 0.5) * (contour + ring);
   col *= (1.0 - fogAmount(vPos, uCam) * 0.75) * mix(1.4, 1.0, uEnv.z);
   outColor = vec4(col, 1.0);
