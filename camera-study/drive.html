@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Washington, DC · RoadLens</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#070e12;color:ivory;font:16px system-ui}
+main{position:relative;height:100svh;min-height:460px;isolation:isolate;overflow:hidden}
+video,main:before{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+main:before{content:"";background:linear-gradient(#03101cc4,transparent 27%,transparent 48%,#020b11ab 71%,#02090cf5);z-index:-1}
+header,section{position:absolute;left:5vw;right:5vw}
+header,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:16px}
+header{top:5vh}strong{font-size:24px;letter-spacing:-.06em}strong:before{content:"";display:inline-block;border:2px solid #ffd397;width:12px;height:12px;border-radius:50%;margin-right:9px}
+small{font:11px monospace;text-transform:uppercase;letter-spacing:.14em;color:#ffdb9e}
+section{bottom:5vh}
+h1{font:normal clamp(42px,7vw,120px)/1 Georgia,serif;letter-spacing:-.06em;margin:10px 0 18px}
+button,a{font:inherit;font-weight:500;color:inherit;cursor:pointer;background:none;border:0;padding:10px 0;text-decoration:none}
+button:hover,a:hover,button[aria-current]{color:#ffda9d}
+#play{background:#ffdc9f;color:#151914;border-radius:40px;padding:15px 24px;white-space:nowrap}
+input{display:block;width:100%;margin:16px 0 8px;accent-color:#ffd398;cursor:ew-resize}
+nav button{border-top:1px solid #fff5;text-align:left;flex:1;font-size:14px}
+nav button[aria-current]{border-color:currentColor}
+nav span{font:11px monospace;display:block;margin-bottom:7px}
+#detail{font-size:15px;border-bottom:1px solid #fff8}
+#caption{margin:0;max-width:44ch;line-height:1.4}
+:focus-visible{outline:2px solid white;outline-offset:3px}
+@media(max-width:690px){
+header{top:3vh}header small{max-width:18ch;text-align:right;line-height:1.5}
+section{bottom:3vh}nav{gap:10px;align-items:stretch}nav button{font-size:12px}
+.row{flex-wrap:wrap;gap:8px}#play{font-size:14px;padding:12px 18px}
+#caption{font-size:14px;flex-basis:100%}#detail{font-size:13px}
+h1{margin-bottom:10px}main:before{background:linear-gradient(#06101dbc,transparent 28%,transparent 43%,#03090fde 68%,#03090f)}
+}
+@media(prefers-reduced-motion:no-preference){video{transition:object-position 1.6s ease-in-out}}
+</style>
+<main>
+<video muted playsinline preload="auto" src="Washington.mp4" aria-label="Recorded front camera along a Washington street and around a right turn"></video>
+<header><strong>RoadLens</strong><small>Washington, DC<br>Recorded drive</small></header>
+<section>
+<small id="part">01 / 04　 ·　 The approach</small>
+<h1>Washington, DC</h1>
+<div class="row">
+<p id="caption">Ride through the intersection or choose a stop along the way.</p>
+<button id="play">Start drive →</button>
+<a id="detail" href="RoadLens.html" target="_blank" rel="noopener" hidden>See behind the truck ↗</a>
+</div>
+<input type="range" aria-label="Position along the recorded drive" min="0" max="15.9" step=".05" value="0">
+<nav aria-label="Choose a stop"></nav>
+</section>
+</main>
+<script>
+const stops=[
+  [0,"The approach","Washington, DC","Ride through the intersection or choose a stop along the way."],
+  [5.8,"Work zone","Behind the truck","The road looks clear. Could someone at the crossing still be out of view?"],
+  [9.1,"Right turn","Around the corner","Follow the curb as a new stretch of street comes into view."],
+  [12.7,"Traffic","Back in the flow","The car joins traffic. Drag the route back to revisit any moment."]
+]
+const $=s=>document.querySelector(s), film=$("video"), seek=$("input"), play=$("#play")
+let current=-1
+function paint(){
+  const t=film.currentTime
+  seek.value=t
+  const i=stops.findLastIndex(s=>s[0]<=t+.001)
+  if(i===current)return
+  current=i
+  $("#part").textContent="0"+(i+1)+" / 04　 ·　 "+stops[i][1]
+  $("h1").textContent=stops[i][2]
+  $("#caption").textContent=stops[i][3]
+  $("#detail").hidden=i!==1
+  film.style.objectPosition=i===1?"18% center":"center"
+  for(const [j,b] of [...$("nav").children].entries()){
+    if(j===i)b.setAttribute("aria-current","step")
+    else b.removeAttribute("aria-current")
+  }
+}
+function pauseAt(t){
+  film.pause()
+  film.currentTime=t
+  paint()
+}
+stops.forEach(([t,name],i)=>{
+  const b=document.createElement("button")
+  b.innerHTML="<span>0"+(i+1)+"</span>"+name
+  b.onclick=()=>pauseAt(i===1?6.85:t)
+  $("nav").append(b)
+})
+function label(){
+  play.textContent=film.ended?"Drive again ↻":!film.paused?"Pause":film.currentTime?"Continue →":"Start drive →"
+}
+$("#detail").onclick=()=>pauseAt(6.85)
+film.defaultPlaybackRate=.75
+film.playbackRate=.75
+play.onclick=()=>film.paused?film.play():film.pause()
+seek.oninput=()=>pauseAt(+seek.value)
+for(const type of ["play","pause","ended","timeupdate","seeked","loadedmetadata"])
+  film.addEventListener(type,()=>{paint();label()})
+film.onerror=()=>{$("#caption").textContent="This drive needs Washington.mp4 beside the page. Try opening it in Chrome.";play.disabled=true}
+paint()
+</script>
+</html>

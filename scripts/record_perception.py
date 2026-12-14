@@ -8,7 +8,7 @@ with sync_playwright() as pw:
     size = {"width": 1440, "height": 900}
     context = browser.new_context(viewport=size, record_video_dir="data", record_video_size=size)
     page = context.new_page()
-    page.goto(Path("camera-study/scene/RoadLens.html").resolve().as_uri())
+    page.goto(Path("camera-study/scene/RoadLens.html").resolve().as_uri() + "?explore=1")
     page.wait_for_selector("#go:enabled")
     trim = page.evaluate("performance.now()/1000")
     wait = page.wait_for_timeout

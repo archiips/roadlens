@@ -84,7 +84,7 @@ nav button[aria-current],button:hover { color:#ffce8b }
 #go { font-weight:550 }
 #go span { color:#ffce8b;margin-left:9px }
 #skip { margin-right:auto }
-button:focus-visible,input:focus-visible { outline:2px solid white;outline-offset:3px }
+button:focus-visible,input:focus-visible,select:focus-visible { outline:2px solid white;outline-offset:3px }
 .sr { position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden }
 button:disabled { opacity:.5 }
 @media(max-width:600px){
@@ -259,3 +259,151 @@ button:disabled { opacity:.5 }
 .opening #car,.opening #secondCar { fill:none;stroke-width:2 }
 
 #landmark.opening { transform:translate(-5px,-65px) }
+
+#simulate { color:#ffcd87;font-weight:600;margin-left:auto }
+#simulation {
+  width:100%;height:100%;max-width:none;max-height:none;border:0;padding:0;
+  color:#fffaf1;background:radial-gradient(ellipse at 47% 42%,#163247,#051321 72%);
+}
+.simBody {
+  margin:auto;width:min(92%,1500px);height:100%;min-height:540px;
+  display:grid;grid-template-rows:auto 1fr auto;padding-block:3vh;
+}
+.simBar,.simControls { display:flex;align-items:center;justify-content:space-between;gap:16px }
+.simBar { border-bottom:1px solid #aeccdf42 }
+.simBar strong,#plan text,#frozen,.masks span {
+  font:12px Menlo,monospace;letter-spacing:.06em;text-transform:uppercase
+}
+.simBar strong,#metres,#resetShift { color:#ffcd87 }
+.simWorld { display:grid;grid-template-columns:25% 43% 32%;align-items:center;min-height:0 }
+.simWorld p { line-height:1.45;max-width:36ch }
+.simText h2 { font:400 clamp(44px,5vw,84px)/.98 Georgia,serif;letter-spacing:-.05em;margin:0 }
+#frozen { color:#a7c3d2;line-height:1.7;margin-top:2em }
+#plan { width:100%;height:100%;min-height:0;max-height:72vh;overflow:hidden }
+#plan text { fill:#d1f6ff;font-size:15px }
+#movingBox { cursor:ew-resize;touch-action:none }
+#grip,#cab { pointer-events:none }
+.masks { display:grid;grid-template-columns:1fr 1fr;gap:16px;font-size:18px }
+.masks canvas { position:static;display:block;width:100%;height:auto;margin:10px 0 }
+.masks span { font-size:11px;letter-spacing:0 }
+.key { display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;color:#c4d9e6 }
+.simWorld .key { max-width:none }
+.key i { width:11px;height:11px;background:repeating-linear-gradient(135deg,#ffb764 0 4px,#724523 4px 5px) }
+.key i+i { background:#80d8e9;margin-left:5px }
+.key i:last-child { background:#c2bed7 }
+#impact { min-height:4.4em }
+.simControls { border-top:1px solid #aeccdf42;padding-top:1.5vh }
+#metres { font:16px Menlo,monospace }
+#shift { flex:1;min-width:70px;accent-color:#ffbb69;height:40px;cursor:ew-resize }
+@media(max-width:950px){
+  .simWorld { grid-template-columns:1fr 1fr;grid-template-rows:auto auto }
+  #plan { grid-column:1;grid-row:1/3 }
+  .simText { align-self:end }
+  .simCompare { align-self:start }
+  #frozen { margin-top:0 }
+}
+@media(max-width:650px){
+  #orbit:not([hidden]) { flex-wrap:wrap;row-gap:0 }
+  #simulate { margin-left:0 }
+  .simBody { min-height:690px;padding:10px 0;font-size:14px }
+  .simBar strong { font-size:10px;max-width:14ch }
+  .simWorld { display:grid;grid-template-columns:1fr;grid-template-rows:auto 1fr auto }
+  #plan { grid-area:auto;max-height:48vh }
+  .simText h2 { font-size:34px;margin:12px 0 5px }
+  .simWorld p { margin:5px 0;max-width:none }
+  #frozen { font-size:12px;line-height:1.3;text-transform:none;letter-spacing:0 }
+  .masks { grid-template-columns:1fr 1fr;font-size:14px }
+  .masks canvas { margin:4px 0 }
+  .key { font-size:11px }
+  #impact { min-height:3em;font-size:13px }
+  .simControls { padding:2px 0;gap:8px;font-size:13px }
+  #metres { font-size:13px }
+}
+
+.loading #plate { opacity:1;object-position:left center }
+.loading footer,.loading #paths { display:none }
+.loading .story { top:12%;text-shadow:0 2px 8px #06101b }
+.loading .shade {
+  background:linear-gradient(150deg,#020911ee,transparent 64%),
+             linear-gradient(0deg,#020911f5,#02091188 16%,transparent 33%);
+}
+#preview { display:none }
+.loading #preview {
+  display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:10px;
+  position:absolute;bottom:4vh;left:clamp(20px,5vw,90px);right:20px;
+}
+#previewToggle { width:18px;height:18px;margin:0;accent-color:#ffbd6d }
+#preview label { padding:13px 0;width:fit-content;cursor:pointer }
+#previewHint { grid-column:1/-1;font-size:13px;color:#d2dce4;margin:0 }
+#preview svg,#previewKey { display:none }
+#previewToggle:checked ~ svg {
+  display:block;position:fixed;inset:0;width:100%;height:100svh;min-height:400px;
+  pointer-events:none;filter:drop-shadow(0 1px 3px #001020);
+}
+#previewToggle:checked ~ #previewKey {
+  display:block;grid-column:1/-1;order:-1;max-width:48ch;margin:0;
+  line-height:1.4;text-shadow:0 1px 4px #000;
+}
+#previewKey span:first-child { color:#ffcb87 }
+#previewKey span:last-child { color:#96f1ff }
+@media(max-height:560px){
+  .loading #preview { bottom:2vh;font-size:13px }
+  #previewToggle:checked ~ #previewKey { max-width:none }
+}
+
+/* Keep one frame and a single decision in view during the guided visit. */
+#journey,.guided .story,.guided #landmark,.guided #layers:not([hidden]),
+.guided #origin,.guided #target,.guided #hit,.guided .transport,.guided .navigation,
+.guided #position,.guided .actions,.guided #orbit>:not(#simulate) { display:none }
+.guided canvas { cursor:default;touch-action:auto }
+.guided .shade {
+  background:radial-gradient(ellipse 85% 75% at 50% 46%,transparent 58%,#02070f8c),
+    linear-gradient(180deg,#02070fde,transparent 24%,transparent 52%,#030910a8 72%,#030910fa);
+}
+/* While the camera moves, the words step back and the picture leads. */
+.guided.travelling #sceneCopy { opacity:.78 }
+.guided header { align-items:baseline }
+.guided header strong { font-size:24px;letter-spacing:-.06em }
+.guided header strong::before { content:"";display:inline-block;width:12px;height:12px;border:2px solid #ffcb84;border-radius:50%;margin-right:10px }
+.guided #journey {
+  position:absolute;display:flex;align-items:flex-end;justify-content:space-between;
+  inset:auto 5vw 7svh;gap:2vw;
+}
+#sceneLabel { margin:0;color:#ffd19a;font:600 11px/1.4 Menlo,monospace;letter-spacing:.16em;text-transform:uppercase }
+#sceneTitle { font:400 clamp(52px,7.4vw,120px)/1 "Baskerville",Georgia,serif;letter-spacing:-.055em;margin:12px 0 17px }
+#sceneCopy { margin:0;font-size:clamp(16px,1.35vw,22px);line-height:1.45;max-width:48ch;text-wrap:pretty }
+#choices { display:flex;align-items:center;flex-direction:column;gap:7px }
+#choices button,.guided #orbit #simulate { font-size:15px;font-weight:500;white-space:nowrap }
+.guided:not(.exterior) #storyNext,.guided #orbit #simulate {
+  background:#ffdb9e;color:#181715;border-radius:40px;padding:17px 25px;font-weight:600
+}
+.guided:not(.exterior) #storyNext::after { content:"  →";margin-left:14px }
+#explore,.guided.exterior #storyNext { color:#eee7df;border-bottom:1px solid #eee7df70;padding:10px 0 }
+.guided #choices button:hover,.guided #orbit #simulate:hover { color:#fff;background:#634524 }
+.guided footer { bottom:calc(7svh + 59px);left:auto;right:5vw }
+.guided #orbit { border:0 }
+.guided.exterior #choices { flex-direction:row;gap:24px }
+.guided.travelling #sceneTitle,.guided.exterior #sceneTitle { font-size:clamp(44px,5vw,82px) }
+@media(prefers-reduced-motion:no-preference){
+  .guided #chapter,.guided.exterior #simulate { animation:chapterIn .85s ease-out both }
+  .guided.travelling #chapter { animation:none }
+  @keyframes chapterIn { from {opacity:0;transform:translateY(12px)} to {opacity:1;transform:none} }
+}
+@media(max-width:820px){
+  .guided #journey { display:block;bottom:4svh }
+  #sceneCopy { font-size:15px;max-width:41ch }
+  #sceneTitle,.guided.exterior #sceneTitle,.guided.travelling #sceneTitle { font-size:clamp(38px,10vw,62px);margin:7px 0 10px }
+  #choices,.guided.exterior #choices { flex-direction:row;justify-content:space-between;margin-top:20px;gap:8px }
+  .guided.exterior #choices { margin-top:74px }
+  .guided footer { left:5vw;right:auto;bottom:calc(4svh + 48px) }
+  #choices button,.guided #orbit #simulate { font-size:13px }
+  .guided:not(.exterior) #storyNext,.guided #orbit #simulate { padding:15px 18px }
+  .guided .shade { background:linear-gradient(#02070fc9,transparent 24%,transparent 49%,#030910e8 73%,#030910) }
+}
+@media(max-height:560px){
+  .guided #journey { display:flex;bottom:4svh }
+  #sceneTitle,.guided.exterior #sceneTitle,.guided.travelling #sceneTitle { font-size:32px;margin:4px 0 }
+  #sceneCopy { font-size:13px;max-width:38ch }
+  #choices { flex-direction:column }
+  .guided footer { left:auto;right:5vw;bottom:calc(4svh + 50px) }
+}

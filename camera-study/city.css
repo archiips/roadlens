@@ -1,0 +1,398 @@
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:root{color-scheme:dark;--gold:#9be6ff;--paper:#f9faf6;--glass:#06121dcc;--amber:#ffbf6c;--edge:clamp(20px,5vw,100px)}
+body{margin:0;background:#17282e;color:var(--paper);font:15px system-ui,-apple-system,sans-serif}
+#city{position:relative;isolation:isolate;height:100svh;overflow:hidden;user-select:none;touch-action:none}
+#world,#shade{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
+#shade{z-index:-1;background:linear-gradient(#09162380,transparent 24%,transparent 68%,#07111a90);pointer-events:none}
+.intro #shade{background:linear-gradient(#11172277,transparent 22%,transparent 41%,#060f16dc),linear-gradient(65deg,#0b151aa6,transparent 54%)}
+header,.row,.tools,#welcome .transport,#pedals,#pedals>div{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{position:absolute;left:4%;right:4%;top:4vh}
+strong{font-size:clamp(21px,2vw,29px);letter-spacing:-.06em;text-shadow:0 2px 14px #252627aa}
+
+button,a{color:inherit;font:600 14px system-ui;cursor:pointer;touch-action:manipulation}
+button{border:1px solid #ffffff30;background:var(--glass);border-radius:28px;min-height:44px;padding:0 18px;transition:background .2s}
+button:hover,button.active,button[aria-pressed=true]{background:#354e55}
+button:focus-visible,a:focus-visible{outline:3px solid white;outline-offset:3px}
+button.gold{color:#222019;background:var(--gold);border:none}
+button.gold:hover{background:#fff0ce}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;vertical-align:middle;margin-right:8px;stroke-linejoin:round}
+#help,.close{width:44px;padding:0;font-size:17px}
+#welcome{position:absolute;left:6%;bottom:9%;max-width:88%;text-shadow:0 1px 22px #0007}
+small,#hint,#street,#gauge{font:11px/1.55 ui-monospace,Menlo,monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--gold)}
+h1,h2{font:normal clamp(64px,8vw,130px)/1 Georgia,serif;letter-spacing:-.065em;margin:12px 0}
+p{line-height:1.55}
+#welcome p{font-size:clamp(16px,1.5vw,22px);margin:16px 0 30px;max-width:42ch}
+#welcome .transport{justify-content:start;flex-wrap:wrap}
+#welcome button{font-size:15px;padding:0 24px;min-height:52px}
+#city:not(.intro) #welcome,.intro #cockpit{display:none}
+#guide{position:absolute;left:4%;top:calc(4vh + 66px);background:var(--glass);border-left:3px solid var(--gold);padding:14px 18px;border-radius:0 14px 14px 0}
+#direction{font-size:21px;letter-spacing:-.04em;margin:4px 0 9px}
+#guide button{min-height:34px;font-size:12px;padding:0 12px;margin-right:6px}
+#guide #auto{color:var(--gold)}
+#radar,#gauge,#hint,#notice{position:absolute;bottom:5vh}
+#radar{left:4%;padding:0;width:clamp(135px,15vw,196px);aspect-ratio:1;overflow:hidden;border-radius:50%;border:2px solid #fff6}
+#mini{width:100%;height:100%;display:block}
+#gauge{text-align:right;right:4%;color:#fff;text-shadow:1px 1px 5px #000}
+#speed{font:300 54px/1.25 system-ui;letter-spacing:-.07em}
+#hint,#notice{left:50%;transform:translateX(-50%);white-space:nowrap;color:#fff;text-shadow:0 1px 5px black}
+#notice{bottom:16vh;background:var(--glass);padding:9px 20px;border-radius:40px}
+#notice:empty,#pedals{display:none}
+dialog{width:min(940px,94vw);max-height:94svh;padding:26px;background:#101d22;color:var(--paper);border:1px solid #faffff30;border-radius:24px;overscroll-behavior:contain;touch-action:pan-y}
+dialog::backdrop{background:#081115b8;backdrop-filter:blur(6px)}
+dialog h2{font-size:44px;margin-top:0}
+.close{background:#ffffff12;font-size:24px}
+.columns{display:grid;grid-template-columns:1.4fr 1fr;gap:30px;align-items:center;margin-top:14px}
+#chart{position:relative}
+#map{width:100%;display:block;border-radius:14px;cursor:crosshair}
+#places button{display:block;text-align:left;width:100%;border:0;border-bottom:1px solid #ffffff15;border-radius:0;padding:0 10px;min-height:41px}
+#places button span{color:var(--gold);font:12px monospace;margin-right:12px}
+#places button[aria-pressed=true]{border-radius:8px;color:var(--gold)}
+#distance{font-size:14px;color:#bed2d6}
+#instructions{width:min(480px,94vw)}
+#instructions h2{margin-top:20px}
+#instructions a{color:var(--gold)}
+@media(max-width:850px),(pointer:coarse){
+ #hint{display:none}
+ #pedals{display:flex;position:absolute;bottom:4vh;left:4%;right:4%;gap:2px}
+ #pedals>div{gap:6px}
+ #pedals button{width:clamp(44px,15vw,72px);height:60px;padding:0;font-size:24px;touch-action:none}
+ #pedals [data-key=w]{color:#141a1d;background:var(--gold)}
+ #pedals button.active{background:#da8746;color:white}
+ #gauge,#radar{bottom:calc(4vh + 75px)}
+ #radar{width:112px}
+ #speed{font-size:36px}
+ #street{font-size:9px}
+ #notice{bottom:33%;font-size:13px}
+}
+@media(max-width:720px){
+ .tools{gap:5px}
+ .tools button{padding:0 12px;font-size:12px}
+ #view span{display:none}
+ #view svg{margin:0}
+ header{top:3vh}
+ #guide{top:calc(3vh + 58px);padding:10px 12px}
+ #direction{font-size:17px}
+ #welcome button{padding:0 16px;font-size:14px}
+ #welcome p{max-width:25ch}
+ #welcome h1{max-width:6ch;font-size:clamp(57px,16vw,90px)}
+ dialog{padding:16px}
+ .columns{display:block;margin-top:10px}
+ #map{width:min(100%,34svh);margin:auto}
+ dialog h2{font-size:28px;margin:14px 0 8px}
+ #places{display:grid;grid-template-columns:1fr 1fr;gap:2px}
+ #places button{font-size:12px;min-height:38px;padding:0 3px}
+ #places button span{margin-right:5px}
+ #distance{font-size:12px;margin:10px 0}
+}
+@media(max-height:530px){
+ #welcome h1{font-size:48px;max-width:none}
+ #welcome p{margin:8px 0 14px}
+ #radar{display:none}
+ #guide{top:66px}
+ .columns{display:grid;grid-template-columns:1fr 1fr}
+ #map{width:100%}
+}
+
+.intro .tools,.studying .tools,.studying #guide,.studying #cockpit,.studying #notice{display:none}
+#welcome h1,#study h2{font:500 clamp(43px,5.6vw,96px)/1.04 system-ui;letter-spacing:-.066em}
+#welcome h1{max-width:10em}
+#lessons{position:absolute;right:4%;bottom:calc(5vh + 90px);text-align:right}
+#estimate{margin-top:6px;font-size:13px;color:#bceaff;text-shadow:0 1px 4px #000}
+#field[aria-pressed=true],#lens[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
+#welcome p{min-height:3.1em}
+#welcome #explore,#welcome .openMap{padding:0 14px}
+@media(max-width:720px){
+ #welcome{bottom:5vh}
+ #welcome button,#welcome #explore,#welcome .openMap{padding:0 10px;font-size:12px}
+ #welcome .transport{gap:5px}
+ #welcome p{max-width:34ch;min-height:4.65em;margin:8px 0 10px}
+ #lessons button{padding:0 11px;font-size:12px}
+ #estimate{font-size:11px}
+}
+#study{position:absolute;inset:auto 0 0;padding:8vh 5vw 4vh;background:linear-gradient(transparent,#010912e8 35%);pointer-events:none}
+#study>*{pointer-events:auto}
+#study h2{font-size:clamp(24px,3.1vw,46px);margin:6px 0}
+#study p{margin:6px 0 14px;max-width:64ch}
+#study a{display:inline-block;margin-top:14px;font-weight:400;color:#bbd6e7}
+#scrub:not([hidden]){display:flex;align-items:center;gap:12px;margin:10px 0;font-variant-numeric:tabular-nums}
+#scrub input{width:min(42vw,340px);accent-color:var(--gold)}
+@media(max-width:850px),(pointer:coarse){#lessons{bottom:calc(4vh + 190px)}}
+@media(max-width:720px){
+ #welcome h1{max-width:9em;font-size:clamp(40px,11vw,60px)}
+ #study p{font-size:13px}#study button,#study a{font-size:12px}
+ #study button{padding:0 10px}#study small{font-size:9px}
+ #study{padding-bottom:3vh}#scrub{font-size:12px}
+}
+@media(max-height:510px){#study{max-height:62vh;overflow:auto;pointer-events:auto;touch-action:pan-y;padding:12px 4%;background:#06121dbb}#study h2{font-size:20px}#study p{font-size:12px;margin:4px 0}}
+
+#study>div{display:flex;gap:6px;flex-wrap:wrap}
+#study button{min-height:42px}
+#study button:disabled{opacity:.6}
+#study.turn #question{max-width:22em}
+#guide{top:calc(4vh + 112px)}
+@media(max-width:720px){
+ #guide{top:calc(3vh + 102px)}
+ #lessons button{padding:0 9px}
+
+ .studying #sky{top:0}
+ #study button{padding:0 9px}
+ #study a{margin-top:9px}
+ 
+}
+@media(max-height:510px){
+
+ .studying #sky{left:auto;right:0}
+ #guide{top:64px}
+ #lessons{bottom:78px}
+ #estimate{display:none}
+ #welcome{bottom:4vh}
+ #welcome h1{font-size:34px;max-width:none;margin:4px 0}
+ #welcome p{min-height:0;font-size:14px;margin:5px 0}
+}
+
+@media(max-width:720px) and (min-height:600px){
+ #lessons{bottom:calc(4vh + 81px);width:calc(92% - 119px);display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px}
+ #lessons button{font-size:12px;padding:0 9px;min-height:38px}
+ #estimate{width:100%;margin:0}
+ #gauge{bottom:calc(4vh + 191px)}
+ #gauge #speed{font-size:27px}
+ #gauge #street{display:none}
+}
+
+/* A single optical line anchors the shot, its label and the transport. */
+header{left:var(--edge);right:var(--edge);top:clamp(14px,4vh,50px);height:44px;gap:14px;z-index:3}
+header strong{display:flex;align-items:center;gap:9px;margin-right:auto;font-weight:650;letter-spacing:-.05em;font-size:clamp(20px,2vw,30px)}
+header strong svg{width:1.32em;height:1.32em;margin:0;stroke:var(--gold);stroke-width:2.2}
+#sky{display:flex;align-items:center;gap:7px;padding-left:10px;color:#f3faff;position:relative}
+#sky svg{position:absolute;pointer-events:none;left:14px;margin:0;width:20px;height:20px}
+#weather{color:inherit;font:500 14px system-ui;cursor:pointer;border:none;background:transparent;padding:0 4px 0 30px;height:44px}
+#weather option{background:#06121d}
+#sky:not(:has([value=rain]:checked)) #drops{display:none}
+#depthView{position:static;background:transparent;border:0;border-left:1px solid #ffffff55;border-radius:0;min-height:30px;padding:0 0 0 20px}
+#depthView[aria-pressed=true]{color:var(--gold)}
+#depthView:hover,#sky:hover{color:var(--gold)}
+#city:not(.intro) .tools{order:2}
+#city.studying #depthView{display:none}
+#city #shade{background:linear-gradient(180deg,#01070fc9,transparent 21%,transparent 65%,#010813c4)}
+#city.intro #shade{background:linear-gradient(180deg,#01070fec,transparent 24%,transparent 51%,#010713be),linear-gradient(62deg,#010916f2,transparent 60%)}
+#welcome{left:var(--edge);bottom:7vh;max-width:min(51vw,810px)}
+#welcome small,#chapter{color:#e6f4fb;font:500 14px/1.4 system-ui;letter-spacing:.01em;text-transform:none}
+#welcome small i{display:inline-block;width:4px;height:4px;vertical-align:middle;border-radius:50%;margin:0 8px;background:var(--gold)}
+#city #welcome h1,#city #study h2{font-family:"Iowan Old Style","Baskerville","Times New Roman",serif;font-weight:400;letter-spacing:-.055em;text-wrap:balance;line-height:.99}
+#city #welcome h1{font-size:clamp(54px,7vw,122px);max-width:10ch;margin:.19em 0 .23em}
+#welcome p,#study p{font-size:clamp(16px,1.35vw,22px);font-weight:400;line-height:1.45;color:#e2edf2;text-wrap:pretty}
+#welcome p{max-width:38ch;margin:0 0 24px}
+#city .transport{gap:21px;flex-wrap:nowrap}
+#city .transport button,#study button{background:transparent;border:none;border-radius:0;padding:0;min-height:46px;font-weight:550;font-size:15px;white-space:nowrap}
+#city .transport button:hover,#study button:hover{color:var(--gold)}
+#city .transport .gold,#study .gold{background:var(--paper);color:#071523;border-radius:6px;padding:0 20px;font-weight:650}
+#city .transport .gold:hover,#study .gold:hover{background:var(--gold);color:#030c14}
+#explore:before{content:"";display:inline-block;vertical-align:-2px;height:14px;border-inline:4px solid;width:4px;margin-right:10px}
+#explore.paused:before{height:0;width:0;border:7px solid transparent;border-right:0;border-left:11px solid currentColor}
+#reel{display:flex;gap:5px;margin-top:20px;width:min(100%,395px)}
+#reel i{display:block;background:#d9eeff44;height:2px;flex:1}
+#reel i:before{content:"";display:block;width:var(--played,0%);height:100%;background:var(--gold);box-shadow:0 0 9px #67cfff}
+#city #study{padding:9vh var(--edge) 4vh;background:linear-gradient(transparent,#010815ce 31%,#010712f5)}
+#city #study h2{font-size:clamp(34px,3.9vw,68px);margin:9px 0}
+#chapter{color:var(--gold)}
+#study p{max-width:65ch;font-size:clamp(15px,1.22vw,19px)}
+#city #study>div{gap:4px 24px}
+#study a{color:#aac0ce;font-size:13px;text-underline-offset:4px}
+#marker{position:absolute;left:0;top:0;width:12px;height:12px;margin:-6px;pointer-events:none;color:var(--gold);border:1px solid;border-radius:50%;background:#06131dbb;box-shadow:0 0 15px;z-index:-1}
+#marker.warm{color:var(--amber)}
+#marker:after{content:"";position:absolute;top:3px;left:3px;border-radius:50%;width:4px;height:4px;background:currentColor}
+#marker:before{content:"";position:absolute;left:10px;bottom:10px;width:38px;border-top:1px solid;transform:rotate(-45deg);transform-origin:left}
+#marker span{position:absolute;bottom:37px;left:37px;white-space:nowrap;font:600 13px system-ui;padding:4px 8px;border-bottom:1px solid;background:#04101fd9}
+#marker.left:before{transform:rotate(-135deg);left:0}
+#marker.left span{left:auto;right:37px}
+@media(max-width:850px){
+ #city:not(.intro):not(.studying) #sky,#city:not(.intro) #depthView{position:absolute;top:49px;background:var(--glass);border-radius:6px}
+ #city:not(.intro):not(.studying) #sky{left:0;padding:0 6px}
+ #city:not(.intro) #depthView{right:0;border:none;padding:0 10px;min-height:44px}
+ header{gap:8px}
+ #sky{padding:0}
+ #weather{font-size:13px;padding-left:26px}
+ #sky svg{left:4px}
+ #depthView{font-size:13px;padding-left:10px}
+}
+@media(max-width:720px){
+ #welcome{max-width:none;right:var(--edge);bottom:5vh}
+ #city #welcome h1{font-size:clamp(41px,11.4vw,66px);max-width:13ch}
+ #welcome p{font-size:15px;max-width:36ch;margin-bottom:14px}
+ #welcome small,#chapter{font-size:12px}
+ #city .transport{gap:14px;justify-content:space-between}
+ #city .transport button,#study button{font-size:13px}
+ #city .transport .gold,#study .gold{padding:0 13px}
+ #city #study>div{gap:0 14px}
+ #city #study h2{font-size:clamp(27px,7.4vw,40px)}
+ #study p{font-size:14px;margin:7px 0 10px}
+ #city #study{padding-bottom:3vh}
+ #reel{margin-top:13px}
+ #marker span{font-size:11px}
+}
+@media(max-width:360px){
+ :root{--edge:12px}
+ #sky svg{display:none}
+ #weather{padding-left:0}
+ #city .transport{gap:6px}
+ #city .transport button,#study button{font-size:12px}
+ #city .transport .gold,#study .gold{padding:0 8px}
+}
+@media(max-height:520px){
+ #city #welcome h1,#city #study h2{font-size:30px;max-width:none}
+ #city #study{padding-top:12px}
+ #welcome p,#study p{font-size:13px;min-height:0;margin:4px 0}
+ #welcome{bottom:4vh;max-width:75vw}
+ #reel{margin-top:4px}
+}
+
+#study #commitBrake{border:1px solid #f9faf696;padding:0 17px;border-radius:6px}
+#study #resume{color:#c5d4dc}
+@media(max-width:720px){
+ #study #commitBrake{padding:0 12px}
+ #city #study>div{gap:0 12px}
+ #city #study button{font-size:12px;min-height:42px}
+}
+
+#insight{position:absolute;bottom:calc(5vh + 176px);left:50%;transform:translateX(-50%);pointer-events:none;
+  padding:8px 14px;background:#051321e8;color:#cef5ff;border-bottom:1px solid #82dcff;
+  width:max-content;max-width:88%;text-align:center;font:500 14px/1.4 system-ui}
+#insight:empty,.studying #insight,.intro #insight{display:none}
+@media(max-width:850px),(pointer:coarse){#insight{bottom:42%;font-size:12px}}
+
+/* Navigation shares the picture's edge. Leave the roadway unobstructed. */
+#city #guide{border:0;border-radius:0;background:none;padding:0;text-shadow:0 2px 8px #000,0 0 23px #000}
+#guide::before{content:"";position:absolute;inset:-50px -60px -40px -8vw;background:radial-gradient(ellipse at 35% 48%,#030e1ce6,transparent 72%);z-index:-1;pointer-events:none}
+#guide #destination{color:#e1ebee;font:500 13px system-ui;text-transform:none;letter-spacing:.015em}
+#guide #direction{font:normal clamp(25px,2.4vw,38px)/1.1 Georgia,serif;margin:6px 0 0}
+#city #guide button{padding:0;margin-right:20px;background:none;border:0;border-radius:0;font-size:13px;min-height:42px;text-shadow:0 1px 6px #000}
+#city #guide button:hover{text-decoration:underline;text-underline-offset:5px}
+#city #guide #auto{color:#fff}
+#guide #auto:after{content:"  ↗";color:var(--gold)}
+#city #guide #clear{color:#ccd4dc}
+.parked #guide #direction{font-size:clamp(32px,4vw,62px);letter-spacing:-.055em}
+.parked #guide #destination{color:#ffce89}
+.parked #gauge,.parked #hint,.parked #estimate{display:none}
+@media(max-width:650px){#guide #direction{font-size:23px}#guide #destination{font-size:12px}}
+
+#city #guide #onward{display:block;color:var(--gold);font-size:14px}
+#onward:after{content:"  →"}
+#guide #onward:not([hidden])~button{min-height:32px}
+#city.parked #notice{display:none}
+
+/* The clock is also the lighting control. */
+#sunClock{position:relative;display:flex;align-items:center;height:42px;gap:6px;
+  font:500 14px system-ui;font-variant-numeric:tabular-nums;text-shadow:0 1px 6px #000}
+#sunClock::after{content:"⌄";margin-top:-5px}
+#sunMode{position:absolute;inset:0;width:100%;height:100%;cursor:pointer;opacity:0}
+#sunClock:focus-within{outline:2px solid white;outline-offset:2px}
+#city #welcome h1{max-width:13ch;font-size:clamp(44px,6.2vw,100px)}
+#city #study>div{gap:0 17px}
+#city #study #replayScene{color:var(--gold)}
+@media(max-width:850px){
+ #city:not(.studying) #sunClock{position:absolute;top:49px;left:50%;transform:translateX(-50%);font-size:13px}
+ #city.intro #sunClock{left:0;transform:none;top:40px}
+ #city #welcome h1{font-size:clamp(38px,10.4vw,65px)}
+ #city #study>div{gap:0 12px}
+}
+@media(max-height:500px){
+ #city #welcome h1{font-size:30px;max-width:21ch}
+ #city.intro #sunClock{left:auto;right:0}
+}
+
+#radar{border-radius:14px;border:1px solid #a7ddea66}
+#radar span{position:absolute;bottom:5%;left:0;right:0;font-size:clamp(10px,1vw,14px);font-weight:550;color:#d7eef9}
+
+#welcome h1 span{white-space:nowrap}
+#city #welcome h1{max-width:15ch}
+
+@media(max-width:480px) and (min-height:601px){
+  #lessons{display:grid;grid-template-columns:auto auto;justify-content:end}
+  #lessons button{padding:0 7px}
+  #estimate{grid-column:1/-1}
+}
+
+/* Surround drive. Keep the middle clear for road geometry and sightlines. */
+:root{--gold:#91f4db;--paper:#faf9f3;--amber:#ffbb78;--edge:clamp(16px,4vw,82px)}
+#city:not(.intro):not(.studying) #shade{
+ background:linear-gradient(180deg,#02080ee0,transparent 22%,transparent 61%,#01090ff2),
+ radial-gradient(ellipse at 0 18%,#040d18a6,transparent 34%)}
+header strong{letter-spacing:-.065em;font-weight:720}
+header strong svg{stroke-width:1.7}
+.tools,#angles{gap:0;background:#071219b8;border:1px solid #c4e6df30;backdrop-filter:blur(15px);border-radius:9px;overflow:hidden}
+#city .tools button,#angles button{min-height:42px;background:none;border:0;border-radius:0;padding:0 15px;font:550 13px system-ui}
+#city .tools button+button,#angles button+button{border-left:1px solid #b7e4db26}
+#city .tools button:hover,#angles button:hover,#city .tools [aria-pressed=true],#angles button[aria-pressed=true]{background:#bcffed20;color:var(--gold)}
+#city .tools button:focus-visible,#angles button:focus-visible{outline-offset:-3px}
+#city #surround{color:var(--gold);font-variant-numeric:tabular-nums}
+#city #guide #direction{font:530 clamp(25px,2.3vw,38px)/1.1 system-ui;letter-spacing:-.055em}
+#city #guide #destination,#welcome small,#chapter{font:550 11px/1.35 ui-monospace,monospace;letter-spacing:.13em;text-transform:uppercase;color:var(--gold)}
+#city #welcome h1,#city #study h2{font-family:system-ui,sans-serif;font-weight:570;letter-spacing:-.068em;line-height:1.02}
+#city #welcome h1{max-width:14ch;font-size:clamp(52px,6.25vw,104px)}
+#welcome h1 span{color:var(--gold)}
+#city #welcome p{font-size:clamp(16px,1.3vw,21px);color:#f1f5f3}
+#city .transport .gold,#city #study .gold{background:var(--gold);border-radius:4px}
+#city #radar{border:1px solid #d7fff452;border-radius:50%;padding:3px;background:#04131ac7;box-shadow:0 0 0 4px #0b212640,0 12px 35px #0109135c}
+#mini{border-radius:50%}
+#radar span{color:#d1fff3;bottom:9%;font:600 10px ui-monospace,monospace;letter-spacing:.08em;text-shadow:0 1px 4px black}
+#lessons{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+#city #lessons button{background:transparent;min-height:39px;padding:0 3px;border:none;border-top:1px solid #dcf6f04a;border-radius:0;text-align:left;text-shadow:0 1px 6px #000;font:550 13px system-ui}
+#lessons button:before{display:inline-block;width:1.5em;content:"↗";color:#bad0cd}
+#lessons button[aria-pressed]:before{content:"○"}
+#lessons button[aria-pressed=true]:before{content:"●";color:var(--gold);font-size:.85em}
+#lessons button:disabled{opacity:.42}
+#city #lessons button:hover{color:var(--gold);border-color:var(--gold)}
+#estimate{grid-column:1/-1;color:#c0e1de;min-height:1.4em}
+#speed{font-weight:370;font-variant-numeric:tabular-nums}
+#angles{display:flex;position:absolute;left:50%;transform:translateX(-50%);top:calc(4vh + 65px)}
+#insight{bottom:13vh;max-width:42%;text-wrap:balance;font:500 clamp(15px,1.3vw,21px)/1.38 system-ui;
+ border:0;background:radial-gradient(ellipse,#020c13d9,transparent 73%);padding:18px 25px;color:#f7fffe;text-shadow:0 1px 5px #000,0 1px 16px #000}
+#notice{bottom:8vh;background:#04151bdd;border-radius:5px}
+#hint{bottom:4vh;font-size:10px;color:#cbdad9}
+#marker span{background:#031418c4;color:inherit;border:0;font-weight:500;border-radius:3px}
+@media(max-width:1000px){
+ #view span{display:none}#view svg{margin:0}
+ #city .tools button{padding:0 10px}
+}
+@media(max-width:850px){
+ #city .tools button{min-height:40px;padding:0 9px;font-size:12px}
+ #city .tools #help{width:34px}
+ #city #guide #direction{font-size:22px}
+ #city #guide #destination{font-size:10px;letter-spacing:.06em}
+ #city #lessons button{font-size:12px;padding:0}
+ #lessons{gap:0 8px}
+ #insight{bottom:40%;max-width:96%;font-size:13px;padding:10px 15px}
+ #notice{bottom:33%}
+ #angles{top:auto;bottom:calc(4vh + 237px)}
+ #angles button{min-height:36px;font-size:12px}
+ #city:has(#angles:not([hidden])) #insight{bottom:calc(4vh + 278px)}
+ #city:has(#angles:not([hidden])) #notice{display:none}
+ #pedals button{border-radius:10px;background:#051420a6}
+ #pedals [data-key=w]{background:var(--gold)}
+}
+@media(max-width:720px){
+ #city #welcome h1{font-size:clamp(38px,10.5vw,60px)}
+ #city #welcome p{font-size:15px}
+ #city:not(.intro):not(.studying) header strong{font-size:18px;gap:4px}
+ #city:not(.intro):not(.studying) #guide{top:calc(3vh + 107px)}
+ #city #lessons{grid-template-columns:auto auto}
+ #city #lessons button{font-size:clamp(10px,3vw,12px)}
+}
+@media(max-width:375px){
+ #city:not(.intro):not(.studying) header strong svg,.tools .openMap svg{display:none}
+ #city .tools button{padding:0 7px}
+ #lessons button:before{display:none}
+}
+
+#city #welcome h1 span{display:block;width:max-content}
+#city #welcome h1{max-width:13ch}
+#city[data-camera=surround] #insight{bottom:10vh}
+@media(max-width:850px) and (min-height:601px){
+ #city[data-camera=surround] #insight{top:27%;bottom:auto}
+ #city:not([data-camera=driver]):not([data-camera=surround]) #insight{bottom:48%}
+}
+@media(min-width:851px){
+ #angles{top:auto;bottom:19vh}
+ #city[data-camera=driver] #insight{bottom:9vh}
+}

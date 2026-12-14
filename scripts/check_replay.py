@@ -12,7 +12,7 @@ with sync_playwright() as pw:
       set(value){value.frames[8].truck=null;this.testClip=value},
       get(){return this.testClip}
     })""")
-    page.goto(Path("camera-study/scene/RoadLens.html").resolve().as_uri())
+    page.goto(Path("camera-study/scene/RoadLens.html").resolve().as_uri() + "?explore=1")
     page.wait_for_selector("#go:enabled", timeout=15000)
     page.click("#go")
     page.wait_for_selector("#layers:visible")

@@ -11,6 +11,7 @@ import numpy as np
 import pyarrow.feather as feather
 from PIL import Image
 
+from package_viewer import write_viewer
 from exterior_context import assemble
 from futures import export as export_futures
 from study_crossing import CAM, CROSSING, PAIRS, ROOT, TRUCK, pose, read, transform
@@ -110,17 +111,7 @@ def prepare(model):
     package["context"] = assemble(frames,package["start"])
     print(package["context"]["count"], "context points")
     payload = json.dumps(package, separators=(",",":"), allow_nan=False)
-    web = OUT.parent
-    html = (web / "index.html").read_text()
-    html = html.replace('<link rel="stylesheet" href="style.css">', '<style>' + (web / "style.css").read_text() + '</style>')
-    viewer = (web / "viewer.js").read_text()
-    geometry = (web / "visibility.mjs").read_text()
-    script = "window.recording=" + payload + ";\n" + viewer.replace(
-        'import {sightlines} from "./visibility.mjs";', geometry)
-    html = html.replace('<script type="module" src="viewer.js"></script>', '<script type="module">' + script + '</script>')
-    temporary = OUT/"RoadLens.tmp"
-    temporary.write_text(html)
-    temporary.replace(OUT/"RoadLens.html")
+    write_viewer(payload)
     print(len(frames), "frames,", sum(map(len,predictions)), "detections")
 
 

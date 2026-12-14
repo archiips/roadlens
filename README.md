@@ -1,6 +1,34 @@
 # RoadLens
 
-RoadLens is the repository for **Invisible Roads**, an interactive exhibition about what an autonomous vehicle can see at a crossing. Step outside the recorded viewpoint, then move an obstruction in a labeled simulation to see how the sightline changes.
+RoadLens asks what an autonomous vehicle can see, what it cannot see, and how that uncertainty affects the next few seconds.
+
+## Explore a crossing
+
+Open [Port Meridian](camera-study/City.html) locally in a WebGL 2 browser. The ride to Union Terminal starts in Rain. Switch to Clear or Fog from the weather menu. Watch the blue stopping distance stretch as you approach a truck. Pause, take over or let the ride reach the crossing. Reduced motion starts paused.
+
+**Brake or keep going?** Choose before the camera rises. Watch four seconds unfold, pause or scrub to compare the same moment. Trace the sightline past the truck, compare both approaches and reveal the other car. Select **From the car** and move or reset the truck to see what changes from the same seat at the same instant. Choose **Follow the other car** to rewind its approach. The white trail belongs to the car behind the truck. Blue dashes extend the same motion, while gold illustrates an alternative right turn. The separation measures how far two possible paths diverge. The entire city is synthetic.
+
+**Destinations** opens a map with seven landmarks and 49 junctions. Choose a ride or steer with WASD or the arrows. Guided rides merge into the right-hand lane and approach from another block when necessary. If stopped head-on in the wrong lane, the guided car can check behind, reverse to make space and merge while the other car waits. A blocked rear path keeps it stopped. Guided rides stop at the kerb near the destination. Passing a destination in manual mode ends navigation without taking over the brakes. Space brakes, C changes the camera and M opens the map. V toggles depth from the current camera and L toggles the braking projection during a drive. This projection assumes straight travel and immediate constant braking, independent of the game controls. **Blind spot** pauses the trip and stages a northbound approach near your position. Return to the drive to resume the same route.
+
+Try **Skyline Spire → Drive me** for live examples. As you approach a junction, compare the blue braking line with the centre of the crossing. Watch for a tracked car. Amber dots extend its recent velocity for two seconds. The caption then compares that forecast with its actual scripted position. Watch the parked van at the next crossing. The car cannot see through it. Once a pedestrian comes into view, compare the amber forecast with where they pause. The guided car waits for its lane to clear. Take the wheel to control your own braking.
+
+Signal lamps and vehicle controllers share a clock. A pedestrian phase stops both approaches, and walkers can hesitate or keep their pace. In manual mode, collisions with traffic and parked vehicles absorb speed or deflect a glancing impact. Pedestrian contact stops the car. Guided driving uses the same contact checks as manual driving, plus yielding and following rules. Each move checks intermediate positions and rotations for contact. Walkers vary in pace, stride and group size. Some pause near storefronts while others jog or walk dogs. Streetlamp beams and steam respond to weather and stay out of the depth view. These are simplified models using simulated positions and approximate sightlines.
+
+**Follow a car** opens a separate example. It shows two seconds of movement before asking you to choose straight or left. The dashed forecast extends the initial velocity for four seconds. Reveal the scripted drive to see the difference in metres, scrub back to the decision or open the separate Washington, DC recording to try a real example. The city's forecast uses only the starting observations and the turn is authored independently.
+
+**360°** (B) opens a heading-up overhead view. C cycles through Chase, Driver and Surround. In Driver, choose Front, Left, Rear or Right. These are rendered perspectives from a single viewpoint in the synthetic city. The recorded study retains its original camera.
+
+**Sensors** (P) projects the scan onto the street. The inner ring marks 5 metres, with longer range arcs every 15 metres. Depth view hides the projection. Turning off Sensors leaves planning and the inset active.
+
+**Car’s view** shows how a simulated sensor sees the road. It samples 360 bearings at one-degree intervals up to 60 metres in all directions. The blue area ends at vehicle footprints and simplified city blocks. Live car forecasts use consecutive observations within that view. The guided driver uses visible vehicles and pedestrians for following and clearance. It slows near a visible van even if the hidden pavement is empty. The same observations check reversing space. Full simulated positions remain available for physical contact, scoring and background traffic. The shaded rings mark 15 m intervals, with colour indicating range rather than detection confidence. The recorded study uses a C++ detector on images. The city runs in JavaScript and WebGL 2.
+
+**Time** starts at dawn. One day takes 24 minutes of active simulation. Choose Real pace for one simulated second per driving second or Cycle for a three-minute day. Pick a fixed time on the clock or resume the cycle from that hour.
+
+**Weather** switches between clear streets, rain and fog without resetting the route or timeline. The effects change lighting, wet-road reflections and viewing distance. They do not simulate sensor performance, change the motion forecast or affect the geometric depth layer. Reduced motion holds the raindrops still.
+
+The city uses rendered surface distance, a horizontal segment test against a rectangular truck footprint and two explicit motion hypotheses. The dashed line shows travel at 10 m/s. Braking at 3 m/s² stops the car after 16.67 m. The other car follows an authored path, hidden until reveal. These are illustrations of the questions tested in the separate recorded study. No detector or learned forecast runs in the city. The private recording links require a local camera study build.
+
+Run `node scripts/check_city_perception.cjs` for sightlines and `python3 scripts/check_city.py` with Playwright and Chrome, or supply `--executable-path /path/to/chromium` for headless software rendering.
 
 Start with the [product direction](docs/PRODUCT.md) and [delivery plan](docs/PLAN.md). The private reference gallery and downloaded recordings are kept locally.
 
@@ -8,9 +36,11 @@ Phase 1 selected a [work-zone crossing for the camera study](docs/scene-studies/
 
 ## Play the camera study
 
-Open the generated `camera-study/scene/RoadLens.html` in Chrome. Enter the vehicle and turn on **NanoDet predictions**. Select a blue box to pause and inspect the model’s class and score. Try the cones near the white truck. Compare with the amber AV2 annotation under **Truck box on photo** and the mapped crossing. Reveal LiDAR, then step outside. The image and model boxes belong to the recorded camera only.
+Open the generated `camera-study/scene/RoadLens.html` in Chrome. Choose **Follow the sightline** to leave the photograph and see the crossing from outside the car. The camera stays fixed at one recorded instant. **Move the truck** opens a synthetic experiment.
 
-Overview opens on 6.8 seconds of annotated tracks in a fixed reconstruction. Play follows both cars to the forecast cutoff. Entering the vehicle switches to the calibrated 1.2-second camera clip centered near that cutoff. Play defaults to real time. Half and quarter speed hold each original frame longer for inspection. The lower slider moves the visitor through the street while holding time still. Playback can restart at any viewpoint. Keyboard navigation and reduced motion are supported.
+Choose **Explore freely** on the photograph to inspect the short recording. Turn on **NanoDet predictions**. Select a blue box to pause and inspect the model’s class and score. Compare with the amber AV2 annotation under **Truck box on photo**. The image and model boxes belong to the recorded camera only.
+
+The direct `?explore=1` entry opens on 6.8 seconds of annotated tracks in a fixed reconstruction. Play follows both cars to the forecast cutoff. Entering the vehicle switches to the calibrated 1.2-second camera clip centered near that cutoff. Play defaults to real time. Half and quarter speed hold each original frame longer for inspection. The lower slider moves the visitor through the street while holding time still. Playback can restart at any viewpoint. Keyboard navigation and reduced motion are supported.
 
 ## Rebuild locally
 
@@ -31,10 +61,35 @@ The last check requires Python Playwright and installed Chrome. The package and 
 
 Select **Step outside** and **Show sightline**. Orbit while the recording is paused to see how the truck cuts the line from the original front camera to the crossing. The photo checkbox only changes the vehicle overlay. Blindspot always uses the annotated truck when available. The amber samples show a geometric estimate based on the annotated truck box. Other samples remain unverified. See [Blindspot](docs/phases/04-blindspot.md) for assumptions and checks.
 
-Drag the exterior to orbit or choose **Free camera**. Drag to look, use WASD to fly, E to rise and Q to descend, or hold the on-screen movement buttons. Escape resets the orbit. Select the crossing to inspect what the truck blocks and select **Original camera** to return. The line shows a camera sightline. It says nothing about the car’s driving route or whether anyone was actually there. **Street context** adds repeated LiDAR returns from the entire recording and fills mapped lanes. Switch it off to isolate the current sweep. This background includes later observations and is excluded from the truck visibility calculation. The private walkthrough is generated by `python3 scripts/record_blindspot.py`.
+Drag the exterior to orbit or choose **Free camera**. Drag to look, use WASD to fly, E to rise and Q to descend, or hold the on-screen movement buttons. With the keyboard, focus **Reset view** or a movement button and use the arrows to look around. Press Enter or Space on a movement button to take one step. Escape resets the orbit.
+
+Select the crossing to inspect what the truck blocks and select **Original camera** to return. The line shows a camera sightline. It says nothing about the car’s driving route or whether anyone was actually there. **Street context** adds repeated LiDAR returns from the entire recording and fills mapped lanes. Switch it off to isolate the current sweep. This background includes later observations and is excluded from the truck visibility calculation. The private walkthrough is generated by `python3 scripts/record_blindspot.py`.
 
 ## Explore Futures
 
 From Overview, choose **Explore Futures**. Guess which way the blue-marked car will go at the junction, then reveal its recorded turn. Switch to the approaching car to compare a nearly straight drive. The dashed amber path is a constant-velocity estimate from historical AV2 annotations. The white path is the recorded continuation. [Forecast assumptions and checks](docs/phases/05-futures.md) explain the two-second comparison.
 
 At vehicle level, turn on **Reveal LiDAR** and drag from Photo toward Points. Amber returns are within 12 m of the front camera and blue returns are 42 m or farther away. Colors blend between those distances. Unmeasured gaps do not establish empty space.
+
+## Move the truck
+
+From **Step outside**, choose **Move the truck**. Drag the box left or use the arrow keys on **Sideways shift**. Compare the striped area before and after. Only the truck moves. Blue means a sightline misses this one box. Choose **Reset** to restore its position, or **Back to recording** to resume at the same frozen view. [Simulation checks](docs/phases/06-synthetic.md) cover the assumptions and limits.
+
+For viewer-only changes, run `python3 scripts/package_viewer.py` against the existing private HTML. This keeps the recording, forecasts and detector output intact. Rebuild from the source inputs above if those change.
+
+## Replay without WebGL 2
+
+If the browser cannot create a 3D context, the same HTML opens a descriptive replay. Step through the 25 recorded photographs with the arrow keys. **Move the truck** uses the active frame. **Reveal recording** compares the junction forecast with the held-out path at the original cutoff. The fallback omits free flight and LiDAR rendering. Run `python3 scripts/check_fallback.py` to exercise both startup paths. See the [private validation procedure](docs/phases/07-release.md) for the performance checks and release gates.
+
+## Take the recorded drive
+
+Open `camera-study/scene/Drive.html` beside `Washington.mp4` and `RoadLens.html`. The four stops are moments on one Washington, DC drive. Choose Work zone to pause at 6.85 seconds. The optional truck view uses that exact frame and opens separately so the drive stays paused. Playback runs at three-quarter speed.
+
+To rebuild privately, use the 319 front-center JPEGs in the [work-zone log](docs/scene-studies/01-work-zone.md). Keep only those files in `data/drive`, sorted by timestamp. From the repository root, with FFmpeg and the existing scene directory, run the following.
+
+```sh
+ffmpeg -hide_banner -loglevel error -framerate 20 -pattern_type glob -i 'data/drive/*.jpg' -vf "crop=1550:1220:0:414,scale=1280:-2" -an -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p -movflags +faststart camera-study/scene/Washington.mp4
+cp camera-study/drive.html camera-study/scene/Drive.html
+```
+
+Keep both the video and viewer local pending distribution review.

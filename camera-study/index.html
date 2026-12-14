@@ -2,23 +2,40 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#111919"><title>The crossing · Invisible Roads</title>
+<meta name="theme-color" content="#111919"><title>The crossing · RoadLens</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main aria-label="The work-zone crossing">
-<img id="plate" alt="A white work truck on the left side of a Washington, DC street near a crossing.">
+<main class="loading" aria-label="The work-zone crossing">
+<img id="plate" elementtiming="street-preview" alt="A white work truck on the left side of a Washington, DC street near a crossing.">
 <canvas aria-label="Measured street geometry"></canvas><div id="boxes"></div><div class="shade"></div>
 <svg id="paths" aria-hidden="true">
 <path id="secondPast"/><circle id="secondCar" r="8"/><path id="ghost"/><path id="actualBox"/><path id="past"/><path id="prediction"/><path id="outcome"/>
 <circle id="car" r="9"/><circle id="observed" r="5"/>
 </svg>
-<header><strong>Invisible Roads</strong><span>Washington, DC</span></header>
-<section class="story"><p id="source">Camera study</p><h1>The crossing</h1><p id="caption">Loading the recorded scene…</p></section>
+<header><strong>RoadLens</strong><span>Washington, DC</span></header>
+<section class="story"><p id="source">Recorded front camera</p><h1>The crossing</h1><p id="caption">Can you find the crossing behind the white truck?</p></section>
+<div id="preview">
+  <input id="previewToggle" type="checkbox" aria-describedby="previewHint" aria-controls="previewKey">
+  <label for="previewToggle">Show the crossing and truck box</label>
+  <!-- calibrated preview -->
+  <p id="previewHint">Loading the full scene…</p>
+</div>
 <div id="landmark" hidden><i></i> Mapped crossing</div>
 <button id="origin" hidden aria-label="Return to the original front camera">Original camera</button>
 <button id="target" hidden aria-label="Trace the sightline to the crossing">Check visibility</button>
 <div id="hit" hidden>Truck</div>
+<section id="journey" aria-label="Guided visit">
+  <div id="chapter" aria-live="polite">
+    <p id="sceneLabel">1 / 2　 ·　 The car’s camera</p>
+    <h2 id="sceneTitle">Out of sight</h2>
+    <p id="sceneCopy">A white truck stands beside the crossing. How much can the car see past it?</p>
+  </div>
+  <div id="choices">
+    <button id="storyNext" disabled>Follow the sightline</button>
+    <button id="explore">Explore freely</button>
+  </div>
+</section>
 <footer>
 <button id="future" disabled>Explore Futures · at the junction ↗</button>
 <div id="compare" hidden>
@@ -41,6 +58,7 @@
 <label for="angle">Orbit</label><input id="angle" type="range" step="0.1" min="-180" max="180" value="0" aria-label="Orbit angle in degrees">
 <button id="trace" aria-pressed="false">Show sightline</button>
 <label><input type="checkbox" id="context" checked> Street context</label>
+<button id="simulate" aria-haspopup="dialog">Move the truck ↗</button>
 </div>
 <label id="blend" hidden>Photo <input type="range" id="density" min="0" max="100" value="55" aria-label="LiDAR blend percentage"> Points</label>
 <div id="layers" hidden>
@@ -63,4 +81,58 @@
 <div class="actions"><button id="go" disabled>Enter the vehicle <span aria-hidden="true">→</span></button><button id="skip" hidden>Skip move</button><small id="note">AV2 recording</small></div>
 </footer>
 <p id="status" role="status" class="sr"></p>
-</main><script type="module" src="viewer.js"></script></body></html>
+</main>
+<dialog id="simulation" aria-labelledby="simTitle">
+  <div class="simBody">
+    <div class="simBar">
+      <strong>Synthetic · Visibility only</strong>
+      <button id="return">← Back to recording</button>
+    </div>
+    <div class="simWorld">
+      <div class="simText">
+        <h2 id="simTitle">Move the truck</h2>
+        <p>Drag the truck left. How much of the crossing does it still hide?</p>
+        <p id="frozen"></p>
+      </div>
+      <svg id="plan" viewBox="0 0 440 540" role="img" aria-label="Schematic overhead view of the fixed front camera looking past the movable truck toward the crossing.">
+        <defs>
+          <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse">
+            <path d="M30 0H0V30" fill="none" stroke="#a5eaff" stroke-opacity=".09"/>
+          </pattern>
+        </defs>
+        <rect width="440" height="540" fill="url(#grid)"/>
+        <g id="mapLines" fill="none" stroke="#739fb6" stroke-opacity=".38"></g>
+        <path id="cone" fill="#8be8fa" opacity=".09"/>
+        <path id="sight" fill="none" stroke="#98edff" stroke-opacity=".58"/>
+        <path id="shadeRay" fill="none" stroke="#fac078" stroke-dasharray="4 4"/>
+        <path id="strip" fill="none" stroke="#f5f6ee"/>
+        <g id="boundary"></g>
+        <path id="startBox" fill="none" stroke="#ffdfa9" stroke-dasharray="4 4"/>
+        <g id="movingBox">
+          <path id="bodyBox" fill="#754b29" stroke="#ffc780" stroke-width="2"/>
+          <path id="cab" fill="#ffca86"/>
+          <path id="grip" stroke="#fff2cd" stroke-width="2" fill="none" d="M-18 0H18m-6 -6 6 6-6 6M-12 -6l-6 6 6 6"/>
+        </g>
+        <circle cx="340" cy="480" r="16" stroke="#93edff" fill="#113344"/>
+        <path d="M340 469l8 17-8-3-8 3z" fill="#94ebff"/>
+        <text x="340" y="518" text-anchor="middle">Fixed camera</text>
+        <text id="stripLabel">Crossing</text>
+      </svg>
+      <div class="simCompare">
+        <div class="masks">
+          <div>Before<canvas id="beforeMask" width="330" height="170"></canvas><span id="beforeCount"></span></div>
+          <div>After<canvas id="afterMask" width="330" height="170"></canvas><span id="afterCount"></span></div>
+        </div>
+        <p class="key"><i></i> Blocked by truck <i></i> Misses truck <i></i> Uncertain</p>
+        <p id="impact" role="status"></p>
+      </div>
+    </div>
+    <div class="simControls">
+      <label for="shift">Sideways shift</label>
+      <input type="range" id="shift" min="0" max="2" step="0.25" value="0" autofocus>
+      <output id="metres" for="shift"></output>
+      <button id="resetShift">Reset</button>
+    </div>
+  </div>
+</dialog>
+<script type="module" src="viewer.js"></script></body></html>

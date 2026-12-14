@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#10191d">
+<title>Port Meridian · RoadLens</title>
+<link rel="stylesheet" href="city.css">
+<main id="city" class="intro">
+  <canvas id="world" aria-label="Interactive 3D view of Port Meridian, a fictional coastal city"></canvas>
+  <div id="shade"></div>
+  <div id="marker" hidden aria-hidden="true"><span></span></div>
+  <header><strong><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15"/><path d="M7 28 17 9m12 19L19 9M18 30v-5m0-4v-3"/></svg>RoadLens</strong>
+    <label id="sunClock" title="Time of day"><time>05:30</time>
+      <select aria-label="Time of day" id="sunMode">
+        <option value="day">Day · 24 minutes</option><option value="real">Real pace</option><option value="cycle">Cycle · 3 minutes</option><option value="6">Dawn</option>
+        <option value="12">Noon</option><option value="18">Sunset</option><option value="23">Night</option>
+      </select></label>
+    <label id="sky" title="Change weather"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17a4 4 0 0 1 0-8 6 6 0 0 1 11.5 1 3.5 3.5 0 1 1 0 7Z"/><path id="drops" d="M8 19l-1 2m6-2-1 2m6-2-1 2"/></svg><select aria-label="Weather" id="weather">
+      <option value="clear">Clear</option><option selected value="rain">Rain</option><option value="fog">Fog</option>
+    </select></label><button id="depthView" aria-pressed="false">Show depth</button><div class="tools">
+    <button id="view" aria-label="Switch camera" title="Switch camera (C)"><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg><span>Chase</span></button>
+    <button id="surround" aria-label="360 degree overhead camera" title="Surround view (B)" aria-pressed="false">360°</button>
+    <button id="help" aria-label="Driving controls" title="Driving controls">?</button>
+    <button class="openMap" aria-label="City map"><svg viewBox="0 0 24 24"><path d="M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17m6-14v17"/></svg>Map</button>
+  </div></header>
+  <section id="welcome">
+    <small>Port Meridian <i></i> Simulated drive</small>
+    <h1>What can a self-driving car see?</h1>
+    <p>A truck blocks the view. Watch what the camera misses, then choose whether to brake.</p>
+    <div class="transport"><button id="explore">Pause ride</button><button class="gold" id="start">Take over</button><button class="openMap">Destinations</button></div>
+    <div id="reel" aria-hidden="true"><i></i><i></i><i></i></div>
+  </section>
+  <section id="study" hidden>
+    <small id="chapter"></small>
+    <h2 id="question" aria-live="polite"></h2>
+    <p id="explain"></p>
+    <label id="scrub" hidden><span></span><input type="range" min="0" max="4" step=".05" value="0" aria-label="Seconds ahead"></label>
+    <div><button id="next" class="gold"></button><button id="commitBrake" hidden>Brake</button><button id="compare"></button>
+    <button id="replayScene" hidden>Replay</button><button id="cameraProof" hidden>Check from the car</button><button id="resume">Return to drive</button></div>
+    <a href="scene/RoadLens.html" target="_blank" rel="noopener">Compare with the recorded DC study ↗</a>
+  </section>
+  <section id="guide" hidden>
+    <small id="destination"></small><div id="direction"></div>
+    <button id="onward" hidden>Follow traffic to Skyline Spire</button>
+    <button id="auto">Drive me</button><button id="clear">End route</button>
+  </section>
+  <div id="cockpit"><div id="angles" role="group" aria-label="Camera direction" hidden><button value="0">Front</button><button value="-90">Left</button><button value="180">Rear</button><button value="90">Right</button></div><div id="lessons"><button id="inspect">Blind spot</button><button id="predict">Follow a car</button><button id="field" aria-pressed="true" title="Show sensor coverage on the street (P)">Sensors</button><button id="lens" aria-pressed="true">Brake lines</button>
+    <div id="estimate"></div></div>
+    <button id="radar" class="openMap" aria-label="360 degree sensor view. Open route map"><canvas width="360" height="360" id="mini"></canvas><span>360°</span></button>
+    <div id="gauge"><span id="speed">0</span> km/h<br><span id="street"></span></div>
+    <div id="hint">WASD　Drive　　 Space　Brake　　 B　Surround</div>
+    <div id="pedals"><div><button data-key="a" aria-label="Left">←</button><button data-key="d" aria-label="Right">→</button></div><div><button data-key="s" aria-label="Reverse">↓</button><button data-key="w" aria-label="Accelerate">↑</button><button data-key=" " aria-label="Brake">Ⅱ</button></div></div>
+  </div>
+  <output id="insight" aria-live="polite"></output>
+  <p id="notice" role="status"></p>
+  <dialog id="atlas" aria-label="City map">
+    <div class="row"><small>Port Meridian　 /　 City map</small><button class="close" aria-label="Close map">×</button></div>
+    <div class="columns">
+      <div id="chart"><canvas id="map" width="900" height="900" aria-label="Select any intersection on the map"></canvas></div>
+      <section><h2>Where to?</h2><div id="places"></div>
+      <p id="distance"></p><div class="row"><button id="navigate">I'll drive</button><button class="gold" id="ride">Drive me　→</button></div></section>
+    </div>
+  </dialog>
+  <dialog id="instructions" aria-label="Driving controls">
+    <div class="row"><small>Port Meridian　 /　 Free drive</small><button class="close" aria-label="Close controls">×</button></div>
+    <h2>Take the wheel</h2>
+    <p>Use the arrow keys or WASD to drive. Hold down or S to reverse. Space brakes. On touchscreens, hold the steering and pedal buttons.</p>
+    <p>Choose a landmark or tap any junction on the map. In Drive me, steering or braking gives you control again.</p>
+    <p>Press P or Sensors to toggle the street projection. The car scans 60 metres in every direction. Dark gaps behind obstacles are unknown. B opens a simulated overhead view. In Driver view, pick Front, Left, Rear or Right to look around. Blue shows the area visible before a vehicle or city block cuts it off. The innermost street ring marks 5 metres. The other rings mark 15-metre intervals. Amber dots show pedestrians. Car forecasts start with visible motion. A blocked view can make the car slow down before anyone appears. Tap the view for the route map. Blue lines show a hypothetical straight stop at 3 m/s² with no reaction delay. L toggles them. V shows the distance from your current camera to visible surfaces. Amber hatching behind the Station Avenue truck marks road it hides from the car. Blind spot pauses your trip at a nearby example. Follow a car compares a straight forecast with a scripted drive. Weather changes the appearance of the street, not the calculations. M opens the map. C changes the camera. R returns you to the nearest street. Escape closes this panel.</p>
+    <button id="recover">Recenter car</button>　<a href="scene/Drive.html">Recorded DC drive ↗</a>
+  </dialog>
+</main>
+<script src="city-world.js"></script>
+<script src="city-route.js"></script>
+<script src="city-perception.js"></script>
+<script src="city-contact.js"></script>
+<script src="city.js"></script>
+</html>

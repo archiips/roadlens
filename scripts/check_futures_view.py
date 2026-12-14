@@ -7,7 +7,7 @@ with sync_playwright() as pw:
     page=browser.new_page(viewport={"width":1440,"height":900})
     errors=[]
     page.on("pageerror",lambda e:errors.append(str(e)))
-    page.goto(Path("camera-study/scene/RoadLens.html").resolve().as_uri())
+    page.goto(Path("camera-study/scene/RoadLens.html").resolve().as_uri() + "?explore=1")
     page.wait_for_selector("#go:enabled")
     page.screenshot(path="data/overview5.jpg")
     assert page.get_attribute("#time","max")=="6.8"
@@ -67,6 +67,13 @@ with sync_playwright() as pw:
     page.click("#go")
     page.check("#laser")
     page.screenshot(path="data/range5.jpg")
+    page.goto(Path("camera-study/scene/RoadLens.html").resolve().as_uri()+"?study=junction")
+    page.wait_for_selector("#guess button")
+    assert page.input_value("#case")=="junction" and page.is_hidden("#result")
+    assert not page.get_attribute("#outcome","d")
+    page.locator("#guess button").nth(1).click()
+    page.click("#actual")
+    page.wait_for_function("document.querySelector('#caption').textContent.includes('9.79 m')")
     assert not errors,errors
     browser.close()
     print("Futures interaction checks passed")

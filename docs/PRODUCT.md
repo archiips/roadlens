@@ -1,6 +1,12 @@
-# Invisible Roads · Product direction
+# RoadLens · Product direction
 
 **Working draft for discussion.** Invisible Roads is a full-screen interactive exhibition about what an autonomous vehicle can observe, what an obstruction hides and what a predictor can infer about the next few seconds. One street, one clock and one memorable event carry the visitor through all three questions.
+
+## How the city connects
+
+Port Meridian lets visitors explore an authored version of the crossing question. Driving is how they choose a place to investigate. The central interaction is making a decision with incomplete information, then changing one condition and checking whether the decision still makes sense. Keep the truck, sensor origin and time reference fixed across layers unless the visitor explicitly moves the truck. Return to the saved drive when the experiment ends.
+
+The city and the Washington recording have different geography and evidence. The synthetic comparison cannot count toward the recorded forecast or calibration checks. Preserve the original recorded study and its held-out outcome.
 
 ## The visitor’s role
 

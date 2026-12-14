@@ -7,7 +7,7 @@ with sync_playwright() as pw:
     page = browser.new_page(viewport={"width":1440,"height":900})
     errors = []
     page.on("pageerror",lambda e:errors.append(str(e)))
-    page.goto(Path("camera-study/scene/RoadLens.html").resolve().as_uri())
+    page.goto(Path("camera-study/scene/RoadLens.html").resolve().as_uri() + "?explore=1")
     page.wait_for_selector("#go:enabled",timeout=15000)
     page.click("#go")
     page.wait_for_selector("#layers:visible")
