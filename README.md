@@ -34,6 +34,12 @@ Start with the [product direction](docs/PRODUCT.md) and [delivery plan](docs/PLA
 
 Phase 1 selected a [work-zone crossing for the camera study](docs/scene-studies/01-work-zone.md). The [resource register](docs/RESOURCES.md) tracks CARLA and the other candidates by the decisions they support.
 
+## Realistic renderer
+
+`camera-study/city-beauty.js` draws Port Meridian with three.js underneath the classic WebGL2 engine, which keeps the layout, motion, cameras and every analytic overlay. Add `?classic` to the address for the original look. Depth view always uses the classic renderer. Source is in `city3/src`. Rebuild with `cd city3 && npm install && npm run build`. `npm run textures` and `npm run cars` regenerate the embedded assets from `city3/assets`, which stays local.
+
+Credits: Poly Haven textures asphalt_02, square_concrete_pavers, red_brick_03, white_plaster_rough_02 and concrete_wall_008 (CC0). Car models from Sketchfab under CC BY 4.0: by slowpoly, Tesla Model S Plaid 2023, BMW E46 1998, Kia Soul 2023 and Mercedes-Benz G-Class; by aeroux, Porsche Cayenne E-Hybrid Coupe 2024 and Toyota Hiace L2H3 GLX 2020. Models were scaled, reoriented and texture-reduced.
+
 ## Play the camera study
 
 Open the generated `camera-study/scene/RoadLens.html` in Chrome. Choose **Follow the sightline** to leave the photograph and see the crossing from outside the car. The camera stays fixed at one recorded instant. **Move the truck** opens a synthetic experiment.

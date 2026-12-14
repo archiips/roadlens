@@ -20,6 +20,8 @@ import { N8AOPostPass } from "n8ao";
 import TEX from "./textures.js";
 import { buildTrees } from "./trees.js";
 import { buildTruck } from "./truck.js";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import CARS from "./cars.js";
 
 const STRIDE = 15;
 
@@ -670,15 +672,52 @@ ${kind === "leaf" ? `{
     }
     const grp = P.list[P.used++]; grp.visible = true; return grp;
   }
-  // Parked sedans at the positions the classic city used for its proxies.
-  if (data.parked) for (let i = 0; i < data.parked.length; i += 4) {
-    const [x, z, yaw, k] = data.parked.slice(i, i + 4), id = "carHi" + (k % 6);
-    if (!setGeo[id]) continue;
-    const grp = new THREE.Group(); grp.matrixAutoUpdate = false;
-    for (const { g, cls } of setGeo[id]) { const m = new THREE.Mesh(g, MATS[cls]); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; grp.add(m); }
-    const ca = Math.cos(yaw), sa = Math.sin(yaw);
-    grp.matrix.fromArray([-ca, 0, -sa, 0, 0, 1, 0, 0, sa, 0, -ca, 0, x, 0, z, 1]);
-    scene.add(grp);
+  // Parked cars at the positions the classic city used for its proxies.
+  const parkedGroup = new THREE.Group(); scene.add(parkedGroup);
+  function placeParked() {
+    parkedGroup.clear();
+    if (data.parked) for (let i = 0; i < data.parked.length; i += 4) {
+      const [x, z, yaw, k] = data.parked.slice(i, i + 4), id = "carHi" + (k % 6);
+      if (!setGeo[id]) continue;
+      const grp = new THREE.Group(); grp.matrixAutoUpdate = false;
+      if (overrides[id]) grp.add(overrides[id].clone());
+      else for (const { g, cls } of setGeo[id]) { const m = new THREE.Mesh(g, MATS[cls]); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; grp.add(m); }
+      const ca = Math.cos(yaw), sa = Math.sin(yaw);
+      grp.matrix.fromArray([-ca, 0, -sa, 0, 0, 1, 0, 0, sa, 0, -ca, 0, x, 0, z, 1]);
+      parkedGroup.add(grp);
+    }
+  }
+  placeParked();
+
+  // Textured car models (Sketchfab, slowpoly / aeroux, CC BY 4.0), processed in
+  // Blender to the classic frame: front +z, ground at y = 0. The classic model
+  // matrix mirrors x, so each template flips x back to keep badges readable.
+  {
+    const loader = new GLTFLoader(), templates = [];
+    let left = CARS.length;
+    CARS.forEach(([name, b64], i) => {
+      const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer;
+      loader.parse(bin, "", gltf => {
+        const root = new THREE.Group(), car = gltf.scene;
+        car.scale.x = -1; root.add(car);
+        car.traverse(o => {
+          if (!o.isMesh) return;
+          o.castShadow = o.receiveShadow = true;
+          const pm = new THREE.MeshPhysicalMaterial({ map: o.material.map, roughness: 0.42, metalness: 0.15, clearcoat: 0.6, clearcoatRoughness: 0.12 });
+          atmosphere(pm, "car-" + name); o.material = pm;
+        });
+        templates[i] = root;
+        if (--left === 0) carsReady();
+      }, e => { console.warn("RoadLens: car model failed", name, e); if (--left === 0) carsReady(); });
+    });
+    function carsReady() {
+      const ok = templates.filter(Boolean);
+      if (!ok.length) return;
+      for (let k = 0; k < 6; k++) overrides["carHi" + k] = overrides["carLow" + k] = ok[k % ok.length];
+      overrides.carMesh = ok[0];
+      for (const id of Object.keys(pools)) if (/^car(Hi|Low|Mesh)/.test(id)) { for (const g of pools[id].list) scene.remove(g); delete pools[id]; }
+      placeParked();
+    }
   }
   const ground = take("ground"); pools.ground.used = 0; ground.userData.fixed = true;
   const wheelGrp = take("wheel"); pools.wheel.used = 0; wheelGrp.userData.fixed = true;
