@@ -2529,9 +2529,21 @@ void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; float a = exp(-r * r *
       if (beauty) beauty.visible(beautyOn);
       if (beautyOn) {
         try {
-          beauty.frame({ proj, view, eye: v.eye, look: v.look, fov: v.fov, near: v.near, aspect, time: t, env: ENV, weather: WV, still: !!s.still,
+          // Pedestrians as animated people in the realistic renderer; dogs keep
+          // their classic geometry.
+          let people = null, dogPair = null;
+          if (beauty.peopleReady && beauty.peopleReady()) {
+            people = []; const dogs = [];
+            for (const w of walkers) {
+              if (!w || !isFinite(w.x) || !isFinite(w.z) || Math.hypot(w.x - v.eye[0], w.z - v.eye[2]) > 170) continue;
+              if (w.kind === "dog") { dogs.push(w); continue; }
+              people.push({ x: w.x, y: drivable(w.x, w.z, 0) ? 0 : 0.15, z: w.z, yaw: +w.yaw || 0, stride: +w.stride || 0, walking: !!w.walking, kind: w.kind || "adult", h: idHash(w.id ?? (w.x * 7.1 + w.z)) });
+            }
+            if (dogs.length) { const [dv, di] = walkerData(dogs, v.eye, false, s.still ? null : t); if (di.length) dogPair = [dv, di]; }
+          }
+          beauty.frame({ people, rain: s.weather === "rain", proj, view, eye: v.eye, look: v.look, fov: v.fov, near: v.near, aspect, time: t, env: ENV, weather: WV, still: !!s.still,
             hour: ENV.hour, weatherName: s.weather || "clear", inst: inst.map(([M, list, a]) => [M, list.id, a]), wheelM,
-            gondola: gi0.length ? [gv0, gi0] : null, walkers: wi0 && wi0.length ? [wv0, wi0] : null,
+            gondola: gi0.length ? [gv0, gi0] : null, walkers: people ? dogPair : (wi0 && wi0.length ? [wv0, wi0] : null),
             signals: s.signals || null, ego: { x, z, yaw, braking: s.braking || 0 }, scale, frameMs: avg });
         } catch (e) { console.warn("RoadLens: realistic renderer failed, using classic", e); beauty.visible(false); beauty = null; canvas.classList.remove("overlay"); }
       }

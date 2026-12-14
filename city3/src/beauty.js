@@ -23,6 +23,7 @@ import { buildTruck } from "./truck.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import CARS from "./cars.js";
+import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 
 const STRIDE = 15;
 
@@ -853,6 +854,75 @@ ${kind === "leaf" ? `{
     m.userData.cap = 0; scene.add(m); return m;
   }
   const walkersMesh = dynMesh("S"), gondolaMesh = dynMesh("R");
+
+  // Pedestrians: scanned Renderpeople characters (CC BY 4.0) sharing one walk
+  // cycle, loaded from city-people.js after start-up. Each walker gets a pooled
+  // skinned clone whose clip time follows the classic gait phase.
+  const people = { templates: [], pool: [], used: 0, ready: false };
+  {
+    const tag = document.createElement("script");
+    tag.src = "city-people.js"; tag.async = true;
+    tag.onload = () => {
+      const list = window.__roadlensPeople || []; let left = list.length;
+      const loader = new GLTFLoader();
+      list.forEach(([name, b64], i) => {
+        const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0)).buffer;
+        loader.parse(bin, "", gltf => {
+          gltf.scene.traverse(o => {
+            if (!o.isMesh) return;
+            o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+            const mm = new THREE.MeshStandardMaterial({ map: o.material.map, roughness: 0.82, metalness: 0 });
+            atmosphere(mm, "person"); o.material = mm;
+          });
+          people.templates[i] = { scene: gltf.scene, clip: gltf.animations[0] };
+          if (--left === 0) people.ready = people.templates.some(Boolean);
+        }, e => { console.warn("RoadLens: person failed", name, e); if (--left === 0) people.ready = people.templates.some(Boolean); });
+      });
+    };
+    document.head.appendChild(tag);
+  }
+  const umbrellaGeo = new THREE.ConeGeometry(0.55, 0.28, 12, 1, true).translate(0, 2.05, 0);
+  const umbrellaMat = new THREE.MeshStandardMaterial({ color: 0x14181d, roughness: 0.45, side: THREE.DoubleSide });
+  atmosphere(umbrellaMat, "umbrella");
+  function takePerson(k) {
+    const T = people.templates.filter(Boolean), t = T[k % T.length];
+    let slot = people.pool.find(p => !p.busy && p.k === k % T.length);
+    if (!slot) {
+      const obj = SkeletonUtils.clone(t.scene), mixer = new THREE.AnimationMixer(obj), action = mixer.clipAction(t.clip);
+      action.play();
+      const root = new THREE.Group(); root.add(obj);
+      const umb = new THREE.Mesh(umbrellaGeo, umbrellaMat); umb.castShadow = true; root.add(umb);
+      scene.add(root);
+      slot = { k: k % T.length, root, mixer, action, dur: t.clip.duration, umb, busy: false };
+      people.pool.push(slot);
+    }
+    slot.busy = true; slot.root.visible = true; return slot;
+  }
+  function updatePeople(f) {
+    for (const p of people.pool) p.busy = false;
+    let list = f.people || [];
+    if (debug.demoPeople && f.ego) {
+      // Debug: line people up across the road ahead of the car.
+      const fx = Math.sin(f.ego.yaw), fz = -Math.cos(f.ego.yaw), rx = Math.cos(f.ego.yaw), rz = Math.sin(f.ego.yaw);
+      list = Array.from({ length: 8 }, (_, i) => ({ x: f.ego.x + fx * (9 + (i % 2) * 2) + rx * (i - 3.5) * 1.3, y: 0, z: f.ego.z + fz * (9 + (i % 2) * 2) + rz * (i - 3.5) * 1.3,
+        yaw: f.ego.yaw + (i % 3 === 0 ? Math.PI : i % 3 === 1 ? Math.PI / 2 : 0), stride: f.time * 5 + i, walking: true, kind: i === 6 ? "child" : "adult", h: i / 8 + 0.01 }));
+    }
+    const eye = f.eye;
+    const sorted = list.length > 70 ? list.slice().sort((a, b) => Math.hypot(a.x - eye[0], a.z - eye[2]) - Math.hypot(b.x - eye[0], b.z - eye[2])).slice(0, 70) : list;
+    for (const w of sorted) {
+      const h = w.h % 1, kind = w.kind;
+      const k = kind === "child" ? 2 + Math.floor(h * 2) : Math.floor(h * 4);
+      const p = takePerson(k);
+      const sc = kind === "child" ? 0.62 + ((h * 13) % 1) * 0.08 : 0.94 + ((h * 13) % 1) * 0.12;
+      p.root.position.set(w.x, w.y, w.z);
+      p.root.rotation.set(kind === "elder" ? 0 : 0, Math.PI - w.yaw, 0);
+      p.root.scale.setScalar(sc);
+      const phase = w.walking ? (((w.stride / (2 * Math.PI)) % 1) + 1) % 1 : 0.24;
+      p.mixer.setTime(phase * p.dur);
+      p.umb.visible = !!f.rain && kind !== "child" && kind !== "jogger" && ((h * 57) % 1) < 0.75;
+    }
+    for (const p of people.pool) if (!p.busy) p.root.visible = false;
+  }
   function updateDyn(m, pair) {
     if (!pair) { m.visible = false; return; }
     const [v, i] = pair;
@@ -963,7 +1033,7 @@ ${kind === "leaf" ? `{
   }
 
   const debug = { refl: true, ao: true };
-  window.__roadlensBeauty = { debug, uniforms: U, composer };
+  window.__roadlensBeauty = { debug, uniforms: U, composer, get people() { return people; } };
   function renderMirror(f) {
     if (!debug.refl) { U.uReflOn.value = 0; return; }
     // Mirror the camera about the street plane (y = 0).
@@ -1019,6 +1089,7 @@ ${kind === "leaf" ? `{
     for (const P of Object.values(pools)) for (let k = P.used; k < P.list.length; k++) if (!P.list[k].userData.fixed) P.list[k].visible = false;
     wheelGrp.matrix.fromArray(f.wheelM); wheelGrp.matrixWorldNeedsUpdate = true;
     updateDyn(walkersMesh, f.walkers); updateDyn(gondolaMesh, f.gondola);
+    if (people.ready) updatePeople(f);
     const ego = f.inst.find(e => e[2] && e[2].ego);
     U.uEgo.value.set(f.ego.x, f.ego.z, f.ego.yaw, ego ? 1 : 0);
     updateShadow(f);
@@ -1035,6 +1106,7 @@ ${kind === "leaf" ? `{
   return {
     frame,
     ready: () => isReady,
+    peopleReady: () => people.ready,
     visible(on) { if (on !== shown) { shown = on; canvas.style.visibility = on ? "" : "hidden"; } },
     renderer
   };
