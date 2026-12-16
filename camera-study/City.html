@@ -2,8 +2,16 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#10191d">
-<title>Port Meridian · RoadLens</title>
+<meta name="theme-color" content="#0b1116">
+<title>RoadLens: what can a self-driving car see?</title>
+<meta name="description" content="Ride through Port Meridian, a simulated city, and see what a self-driving car's sensors can and can't see past a parked truck. Brake or keep going?">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="RoadLens: what can a self-driving car see?">
+<meta property="og:description" content="A truck blocks the view. See what the car's camera misses, then decide whether to brake.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://archiips.dev/roadlens/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="fonts/overpass.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="city.css">
 <link rel="stylesheet" href="city-camera.css">
 <main id="city" class="intro">
@@ -113,4 +121,10 @@
 <script src="city-camera-tracking.js"></script>
 <script src="city-camera.js"></script>
 <script src="city.js"></script>
+<script>
+// The recorded Washington, DC study is a private local build (its source
+// data can't be redistributed). Hide links to it wherever it isn't present.
+if (!document.documentElement.classList.contains("no-recording")) fetch("scene/RoadLens.html", {method: "HEAD"}).then(r => r.ok, () => false)
+  .then(ok => { if (!ok) document.documentElement.classList.add("no-recording"); });
+</script>
 </html>

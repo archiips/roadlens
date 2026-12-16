@@ -418,3 +418,46 @@ header strong svg{stroke-width:1.7}
  #city #notice{bottom:22%;font-size:12px}
  #city #pedals button{width:52px;height:48px}
 }
+
+/* v1 type system. One family, Overpass (after Highway Gothic, the road-sign
+   lettering): signage reads the road, so the interface does too. Location and
+   chapter labels are small street-name plates; everything else stays quiet. */
+@font-face{font-family:Overpass;src:url(fonts/overpass.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{--ui:Overpass,system-ui,-apple-system,sans-serif;--sensor:#7aa7ff;--gold:#7aa7ff;--blue:#2456d6;--blue-hi:#3a6ef0;--amber:#ffb547;--paper:#f3f5f7;--asphalt:#0b1116;--glass:#0b1116d6;--plate:#1f4fbf}
+body,button,a,select,input,#weather,#sunClock,#insight,#marker span,#city .tools button,#angles button,#city #lessons button{font-family:var(--ui)}
+#city #welcome h1,#city #study h2{font-family:var(--ui);font-weight:800;letter-spacing:-.025em;line-height:.96;font-feature-settings:"kern","liga"}
+#city #welcome h1{font-size:clamp(46px,6vw,98px);max-width:12ch;margin:.22em 0 .28em}
+#city #study h2{font-weight:760;letter-spacing:-.02em;line-height:1}
+#city #welcome p,#city #study p{font-weight:420;line-height:1.5;letter-spacing:0}
+header strong{font-family:var(--ui);font-weight:800;letter-spacing:-.03em}
+#city #guide #direction{font-family:var(--ui);font-weight:760;letter-spacing:-.02em}
+/* Street-name plates: blue field, inset white rule, sentence case. */
+#city #welcome small,#city #chapter,#city #guide #destination{display:inline-block;white-space:pre-wrap;font:650 12.5px/1 var(--ui);letter-spacing:.01em;text-transform:none;
+  color:#fff;background:var(--plate);padding:6px 9px 5px;border-radius:4px;box-shadow:inset 0 0 0 1.5px #ffffffd0,0 2px 10px #0006;text-shadow:none}
+#city #welcome small i{background:#fff;width:3px;height:3px;margin:0 7px}
+.parked #guide #destination{background:#9a5b06!important}
+/* Small readouts: sentence case, tabular figures, no monospace. */
+#hint,#street,#gauge,#radar span{font-family:var(--ui)!important;text-transform:none;letter-spacing:.01em}
+#street{font-size:12px;font-weight:600;color:#cfe0ff}
+#speed,#sunClock,#scrub{font-family:var(--ui);font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+#speed{font-weight:300;letter-spacing:-.04em}
+#hint{font-size:12px;font-weight:500;color:#d5dde6;word-spacing:.1em}
+/* One button shape: a sign panel. */
+#city .transport .gold,#city #study .gold,#study #commitBrake{border-radius:6px}
+#city .transport .gold,#city #study .gold{background:var(--blue);font-weight:700;letter-spacing:.005em;box-shadow:0 6px 22px #2456d64d}
+#city .transport .gold:hover,#city #study .gold:hover{background:var(--blue-hi)}
+#city .transport button,#study button{font-weight:600}
+.tools,#angles{border-radius:8px;border-color:#ffffff26;background:#0b1116c7}
+dialog{background:#0e161c;border-radius:14px;border-color:#ffffff22;font-family:var(--ui)}
+dialog h2{font:800 40px/1 var(--ui);letter-spacing:-.02em}
+dialog small{font:650 12.5px var(--ui);letter-spacing:.01em;text-transform:none;color:var(--sensor)}
+#places button span{font:600 12px var(--ui);font-variant-numeric:tabular-nums}
+#instructions p{color:#d3dbe2;font-size:14.5px;max-width:62ch}
+#marker span{font-weight:650;letter-spacing:.01em}
+#insight{font-weight:520}
+@media(max-width:720px){
+ #city #welcome h1{font-size:clamp(38px,10.5vw,58px)}
+ #city #welcome small,#city #chapter,#city #guide #destination{font-size:11.5px;padding:5px 8px 4px}
+}
+@media(max-height:520px){#city #welcome h1,#city #study h2{font-size:30px}}
+.no-recording a[href^="scene/"]{display:none!important}

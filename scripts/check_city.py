@@ -301,7 +301,7 @@ def main():
         page, errors=open_city(browser,1280,True)
         page.evaluate("advanceCity(6)")
         assert page.evaluate("lastPose.z")==350  # Reduced motion waits for Play.
-        assert abs(page.evaluate("lastPose.hour")-5.5)<.01
+        assert abs(page.evaluate("lastPose.hour")-6.6)<.01
         assert " ".join(page.inner_text("#welcome h1").split())=="What can a self-driving car see?"
         for mode in ("6","12","18","23"):
             page.select_option("#sunMode",mode)
@@ -345,10 +345,10 @@ def main():
         page.close()
         page,errors=open_city(browser,1280,True)
         page.evaluate("advanceCity(1);document.querySelector('#start').click();advanceCity(14400)")
-        assert abs(page.evaluate("lastPose.hour")-5.5)<.01
+        assert abs(page.evaluate("lastPose.hour")-6.6)<.01
         page.select_option("#sunMode","real")
         page.evaluate("advanceCity(600)")
-        assert abs(page.evaluate("lastPose.hour")-5.5-1/60)<.0001
+        assert abs(page.evaluate("lastPose.hour")-6.6-1/60)<.0001
         assert not errors, errors
         page.close()
         page,errors=open_city(browser,1280,True)

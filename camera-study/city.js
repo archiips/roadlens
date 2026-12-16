@@ -69,7 +69,7 @@
   // The terminal ride and manual controls use the same pose and street grid.
   // Default pace is one simulated minute per driving second. The approach, replay
   // and forecast use the same clock, held while the visitor compares paths.
-  let solarRate=1/60,solarStart=5.5,solarEpoch=0,weather=$("#weather").value;
+  let solarRate=1/60,solarStart=6.6,solarEpoch=0,weather=$("#weather").value;
   function solarHour(){
     return (solarStart+(time-solarEpoch)*solarRate)%24;
   }
