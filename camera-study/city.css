@@ -461,3 +461,5 @@ dialog small{font:650 12.5px var(--ui);letter-spacing:.01em;text-transform:none;
 }
 @media(max-height:520px){#city #welcome h1,#city #study h2{font-size:30px}}
 .no-recording a[href^="scene/"]{display:none!important}
+#instructions .credits small{font:400 12.5px/1.55 var(--ui);color:#9fb0bf;letter-spacing:0;text-transform:none}
+#instructions .credits code{font-size:12px;color:#cfe0ff}
