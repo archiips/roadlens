@@ -1,9 +1,13 @@
 """Exercise the playable city and validate all junctions with a deterministic clock."""
 import argparse
+import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 CITY = Path(__file__).resolve().parents[1] / "camera-study/City.html"
+# Set ROADLENS_URL (e.g. https://archiips.dev/roadlens/) to run the same checks
+# against a deployed copy; requests to that site are then expected.
+URL = os.environ.get("ROADLENS_URL", "")
 
 # Observe the production controller's inputs to the renderer. The live UI test
 # keeps real WebGL and wall-clock time. The route sweep omits GPU work only.
@@ -155,9 +159,9 @@ def open_city(browser, width, clock=False):
                             has_touch=width == 390, reduced_motion="reduce" if clock else "no-preference")
     errors = []
     page.on("pageerror", lambda err: errors.append(str(err)))
-    page.on("request", lambda req: errors.append(req.url[:90]) if req.url.startswith(("http:", "https:")) else None)
+    page.on("request", lambda req: errors.append(req.url[:90]) if req.url.startswith(("http:", "https:")) and not (URL and (req.url.startswith(URL) or req.url.startswith(URL.split("/roadlens")[0] + "/roadlens/"))) else None)
     page.add_init_script(OBSERVER + (CLOCK if clock else ""))
-    page.goto(CITY.as_uri())
+    page.goto(URL or CITY.as_uri())
     page.set_default_timeout(15000)
     return page, errors
 
