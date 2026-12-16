@@ -206,9 +206,13 @@ def live(browser, width):
     press("#cameraProof")
     page.wait_for_function("lastPose.study.proof && lastPose.study.lift===0 && lastPose.study.seconds===0",timeout=30000)
     assert page.inner_text("#marker")=="Cross traffic"
+    assert "keeps 10 m/s" in page.inner_text("#explain")
+    fixed_pose=page.evaluate("[lastPose.x,lastPose.z,lastPose.yaw,lastPose.study.seconds]")
     press("#compare")
     page.wait_for_function("!lastPose.study.shift")
     assert page.inner_text("#marker")=="View blocked"
+    assert "slows for a blind corner" in page.inner_text("#explain")
+    assert page.evaluate("[lastPose.x,lastPose.z,lastPose.yaw,lastPose.study.seconds]")==fixed_pose
     press("#cameraProof")
     page.wait_for_function("lastPose.study.lift===1 && lastPose.study.seconds===4",timeout=30000)
     press("#compare")

@@ -2,6 +2,7 @@
 (() => {
   const $ = selector => document.querySelector(selector);
   const city = $("#city"), map = $("#map"), atlas = $("#atlas"), help = $("#instructions");
+  const cameraReview = $("#cameraReview");
   const places = [
     ["terminal", "Union Terminal", -240, 240],
     ["park", "Meridian Park", 0, 0],
@@ -63,6 +64,7 @@
     fingers.clear();
     document.querySelectorAll("#pedals button").forEach(b=>b.classList.remove("active"));
   }
+  cameraReview.addEventListener("toggle",()=>{if(cameraReview.open)release();});
   // Nine seconds of constant acceleration, 72 m to a fixed decision point.
   // The terminal ride and manual controls use the same pose and street grid.
   // Default pace is one simulated minute per driving second. The approach, replay
@@ -157,7 +159,6 @@
   }
   function streetLife(state){
     const vans=[],walkers=[];
-    let lesson;
     crossingLimit=Infinity;limitReason="";
     for(const site of crossings){
       const {id,yaw,c,s,point,van,center}=site;
@@ -169,7 +170,7 @@
       const ahead=(state.z-center.z)*c-(state.x-center.x)*s;
       const side=(state.x-center.x)*c+(state.z-center.z)*s;
       const facing=state.station&&Math.abs(wrap(state.yaw-yaw))<.35&&Math.abs(side)<6;
-      if(facing&&ahead>40&&ahead<62&&site.start===-Infinity&&state.speed>1){site.start=time;site.seen=site.prediction=site.error=null;}
+      if(facing&&ahead>40&&ahead<62&&site.start===-Infinity&&state.speed>1){site.start=time;}
       const age=time-site.start;
       // A short hesitation at the lane edge breaks the constant-speed forecast.
       const pause=id%3===1?0:1.2+(id%3)*.5;
@@ -215,45 +216,15 @@
             kind:k===2&&id%3===0?"phone":"adult",yaw:Math.atan2(-Math.cos(a),Math.sin(a)),walking:false,stride:0});
         }
       }
-      if(age>15||!facing||ahead<0||ahead>70)continue;
-
-      if(state.depthView||Math.abs(state.look)>.3)continue;
-      // Intersect the car-to-walker segment with the van footprint.
-      const edge=d=>right+(side-right)*d/ahead;
-      const blocked=ahead>5&&Math.max(edge(5),edge(Math.min(ahead,11)))>=6.7&&
-        Math.min(edge(5),edge(Math.min(ahead,11)))<=9.3;
-      if(blocked){
-        site.seen=null;
-        lesson={blind:true,text:"The van hides the kerb. A pedestrian could step out."};
-      }else if(right>-5){
-        const now={x:walker.x,z:walker.z,t:time};
-        if(!site.seen)site.seen=now;
-        if(!site.prediction&&time-site.seen.t>=.6&&age<3.4){
-          site.origin=now;
-          site.prediction=forecast([site.seen,now])(2);
-        }
-        lesson={pedestrian:walker,text:"Someone’s crossing. Watch their pace."};
-        if(site.prediction){
-          const t=time-site.origin.t;
-          if(t<2)Object.assign(lesson,{origin:site.origin,prediction:site.prediction,text:"Amber shows two seconds at this pace."});
-          else if(t<4.5){
-            if(!site.error){
-              const hit=site.origin.t+2-site.start;
-              const actual=point(13,10.4-pace*travel(hit));
-              site.error=distance(site.prediction,actual).toFixed(1);
-            }
-            lesson.text=Number(site.error)<.1?"They kept their pace. The forecast held.":"They paused. The forecast missed by "+site.error+" m.";
-          }else lesson.text=pause?"They’re moving again.":"They’re clearing the lane.";
-        }
-      }
     }
-    return {walkers,vans,lesson};
+    return {walkers,vans};
   }
 
   // Advance each lap independently. Keep the elapsed path time separate
   // from wall time so a yielding vehicle never jumps ahead to catch up.
   const fleet=blocks.flatMap(b=>[0,1].map(n=>({b,n,t:0,speed:b.speed})));
-  let lastTraffic=0,guidedHold=0,yieldingId=null;
+  let lastTraffic=0,guidedHold=0,yieldingId=null,yieldingTrack=null;
+  let visibleFleetSources=new Map();
   function moveFleet(state,walkers){
     const dt=Math.max(0,time-lastTraffic);
     lastTraffic=time;
@@ -303,12 +274,15 @@
     return cars;
   }
   let track=null,nextCue=0,nextCorner=0,corner=null;
-  const recent=new Map();
+  const tracking=window.cityTracking, tracker=tracking.createTracker(), braking=window.cityBraking;
+  let perceptionEvidence;
+  function perceptionPolicy(ego,visibility,tracks){
+    return braking.policy(ego,visibility,tracks,grid,tracking.forecastLimit);
+  }
   function traffic(state){
-    const cars=[];
-    const {walkers,vans,lesson}=streetLife(state);
+    const {walkers,vans}=streetLife(state);
     const light=state.station&&approachLight(state,state.speed);
-    if(light&&state.guided)speedLimit(light.limit,light.pedestrian?"the crossing":"the traffic light");
+    if(light&&state.guided)speedLimit(light.limit,"the traffic light");
     const signals=[];
     for(const x of grid)for(const z of grid)if(Math.hypot(x-state.x,z-state.z)<190)
       signals.push({x,z,ns:signalAt(x,z,false),ew:signalAt(x,z,true)});
@@ -316,81 +290,97 @@
     const obstacles=parked.concat(actors,vans.map(v=>({...v,van:true,halfWidth:1.3,halfLength:3})),
       walkers.map(w=>({...w,walker:true,halfWidth:.4,halfLength:.4})));
     const sensor=state.station?window.cityPerception.scan(state,obstacles):null;
-    observed=sensor?[...sensor.seen]:[];
+    const returns=sensor?[...sensor.seen]:[];
+    const tracks=sensor?tracker.update(time,returns.map(tracking.measure)):[];
+    const visible=tracks.filter(t=>!t.occluded);
+    observed=braking.observations(tracks);
+    // The simulator can hold the currently observed fleet car during a
+    // courtesy merge. Its actor ID never enters the tracker or policy.
+    visibleFleetSources=new Map(visible.filter(t=>t.kind==="vehicle"&&returns[t.measurement]?.id!=null)
+      .map(t=>[t.id,returns[t.measurement].id]));
     const reversing=state.station&&(state.guided?guide[0]?.reverse:state.speed<-.05);
-    // The full scan stays live. Only objects ahead constrain forward
-    // clearance, so a close follower cannot prevent us pulling away.
-    const sx=Math.sin(state.yaw),cz=Math.cos(state.yaw);
-    forward=observed.filter(b=>(b.x-state.x)*sx-(b.z-state.z)*cz>0);
-    if(state.guided&&sensor){
-      const plan=window.cityPerception.plan(state,observed);
-      speedLimit(plan.limit,plan.reason);
+    forward=braking.ahead(state,observed);
+    const visibility=window.cityPerception.plan(state,observed);
+    const monitor=state.station&&window.cityCameraMonitoring?.();
+    const policy=state.guided||monitor?perceptionPolicy(state,visibility,tracks):visibility;
+    perceptionEvidence=null;
+    if(state.guided&&sensor&&policy.limit<crossingLimit){
+      speedLimit(policy.limit,policy.reason);
+      perceptionEvidence=policy;
     }
-    let candidate;
-    const visible=new Map();
-    for(const b of blocks){
-      if(Math.abs(state.x-b.x-57.5)>210||Math.abs(state.z-b.z-57.5)>210)continue;
-      for(let n=0;n<2;n++){
-        const a=actors[b.id*2+n],d=distance(state,a);
-        if(d>145)continue;
-        cars.push(a);
-        if(lesson||!state.station||d<10||d>90||state.depthView||arrived)continue;
-        // Only sample down the current street, never through a corner.
-        const angle=wrap(heading(state,a)-state.yaw);
-        if(Math.abs(angle)>.38||Math.abs(state.look)>.2)continue;
-        const laneOpen=(u,v)=>Math.abs(u-nearest(u))<6&&Math.abs(v-nearest(u))<6;
-        if(!laneOpen(state.x,a.x)&&!laneOpen(state.z,a.z))continue;
-        if(Math.abs(state.x+240)<9&&state.z>267&&a.z<270)continue;
-        // The forecast can only start from the same observations shown
-        // in the sensor view. Hidden actors still move for scoring later.
-        if(!sensor.seen.has(a))continue;
-        const samples=recent.get(a.id)||[];
-        samples.push(a);
-        while(samples.length>1&&time-samples[0].t>1)samples.shift();
-        visible.set(a.id,samples);
-        const past=samples[0];
-        if(track||time<nextCue||time-past.t<.5||d<18||d>72)continue;
-        const prediction=forecast([past,a])(2);
-        // Pick straight-moving subjects nearing a junction using only
-        // their observed motion and the street grid.
-        const toCorner=Math.hypot(prediction.x-nearest(prediction.x),prediction.z-nearest(prediction.z));
-        if((toCorner<18||time>nextCue+5)&&(!candidate||d<candidate.d))candidate={a,prediction,d,b,n};
+
+    // Only the scorer resolves the source index to a simulator identity.
+    // It reports a held-out error once the prediction horizon has elapsed.
+    const cars=actors.filter(a=>{
+      const block=blocks[Math.floor(a.id/2)];
+      return Math.abs(state.x-block.x-57.5)<=210&&Math.abs(state.z-block.z-57.5)<=210&&distance(state,a)<=145;
+    });
+    const visibleCue=state.station&&!state.depthView&&!arrived&&!(Math.abs(state.look)>.3);
+    const inFront=t=>Math.abs(wrap(heading(state,t.position)-state.yaw))<.38;
+    const pedestrians=tracks.filter(t=>t.kind==="pedestrian"&&!t.occluded&&inFront(t)&&
+      distance(state,t.position)<47&&Math.abs(Math.sin(t.heading-state.yaw))>.8&&t.speed>.45);
+    if(pedestrians.length&&track?.kind!=="pedestrian"){track=null;nextCue=time;}
+    if(visibleCue&&!track&&time>=nextCue){
+      const subject=(pedestrians.length?pedestrians:tracks.filter(t=>t.kind==="vehicle")).filter(t=>
+        !t.occluded&&time-t.first>=.45&&inFront(t)&&distance(state,t.position)<56&&
+        (t.kind==="pedestrian"||distance(state,t.position)>18))
+        .sort((a,b)=>distance(state,a.position)-distance(state,b.position))
+        .find(t=>t.speed>.6);
+      if(subject){
+        const paths=tracking.hypotheses(subject,grid,tracks);
+        const truth=returns[subject.measurement];
+        if(paths.length&&truth?.id!=null){
+          track={id:subject.id,kind:subject.kind,sourceId:truth.id,referenceHeading:truth.yaw,origin:{...subject.position,t:time},
+            paths,last:{...truth,t:time}};
+          corner=null;
+        }
       }
     }
-    recent.clear();
-    for(const [id,samples] of visible)recent.set(id,samples);
-    if(lesson){track=null;corner=null;nextCue=time+2;}
-    if(candidate){track=candidate;corner=null;}
     let cue=null;
     if(track&&state.station){
-      const {a,prediction,b,n}=track,age=time-a.t;
-      if(age>=2&&!track.result){
-        const current=actors[a.id];
-        const actual=mix(track.last,current,clamp((a.t+2-track.last.t)/(current.t-track.last.t),0,1));
-        actual.yaw=current.yaw;
-        const error=Math.round(distance(actual,prediction));
-        track.result=(Math.abs(wrap(actual.yaw-a.yaw))>.3?"It turned":current.yieldTo==="signal"?"It slowed for the light":current.braking?"It yielded":"It continued")+" · "+error+" m off forecast";
+      const {kind,sourceId,origin,paths}=track,age=time-origin.t;
+      const walker=kind==="pedestrian";
+      const actual=walker?walkers.find(w=>w.id===sourceId):actors[sourceId];
+      if(age>=tracking.horizon&&!track.result&&!track.unscored){
+        if(actual&&track.last&&time>track.last.t){
+          const truth=mix(track.last,actual,clamp((origin.t+tracking.horizon-track.last.t)/(time-track.last.t),0,1));
+          const errors=tracking.score(paths,truth);
+          const best=[...errors].sort((a,b)=>a.error-b.error)[0];
+          const outcome=!walker&&Math.abs(wrap(actual.yaw-track.referenceHeading))>.3?"It turned":
+            walker?(errors[0].error>=.5?"The pace changed":"They kept their pace"):
+            actual.braking?"It slowed":"It continued";
+          track.result=outcome+" · "+(walker?"continuation forecast missed by ":"")+
+            Math.round(errors[0].error)+" m"+(best!==errors[0]?" · "+best.name+" was closest ("+best.error.toFixed(1)+" m)":"");
+        }else track.unscored=true;
       }
-      track.last=actors[a.id];
-      if(age>5){track=null;nextCue=time+4;}
-      else if(!state.depthView&&!arrived){
-        const subject=visible.get(a.id)?.at(-1);
-        cue={subject,prediction,origin:a,result:track.result,
-          text:track.result||(age<.85?"Car spotted "+Math.round(track.d)+" m ahead":"Amber dots show where it could be in 2 seconds")};
+      track.last=actual?{...actual,t:time}:null;
+      if(age>5){track=null;nextCue=time+(walker?1:2);}
+      else if(visibleCue){
+        const estimate=tracks.find(t=>t.id===track.id);
+        const subject=estimate&&!estimate.occluded?estimate.position:null;
+        const status=estimate?.occluded?"Last seen · ±"+estimate.uncertainty.toFixed(1)+" m · ":
+          estimate?estimate.speed.toFixed(1)+" m/s · ":"";
+        cue={subject:walker?null:subject,pedestrian:walker?subject:null,
+          prediction:paths[0].points.at(-1),origin,result:track.result,hypotheses:paths.map(p=>p.name),
+          text:track.result||(track.unscored?"Outcome unavailable":status+
+            "Possible over 2 s · "+paths.map(p=>p.name).join(", "))};
       }
     }
+    const lesson=visibleCue&&visibility.reason==="a blind corner"&&!pedestrians.length&&!cue?.pedestrian?
+      {blind:true,text:"The van hides the kerb. A pedestrian could step out."}:null;
+    if(lesson&&track?.kind==="vehicle"){track=null;cue=null;nextCue=time+.5;}
     // A second cue compares the straight braking model to the next
     // junction on the current heading. Never present it as driving advice.
-    if(state.station&&!track&&!state.depthView&&state.braking>0&&!arrived){
+    if(state.station&&track?.kind!=="pedestrian"&&!state.depthView&&state.braking>0&&!arrived){
       const dx=Math.sin(state.yaw),dz=-Math.cos(state.yaw);
       const x=nearest(state.x+dx*40),z=nearest(state.z+dz*40);
       const ahead=(x-state.x)*dx+(z-state.z)*dz;
       const side=(x-state.x)*dz-(z-state.z)*dx;
-      if(time>=Math.max(nextCorner,nextCue)&&ahead>32&&ahead<54&&Math.abs(side)<5&&state.speed>9){
+      if(time>=nextCorner&&ahead>32&&ahead<54&&Math.abs(side)<5&&state.speed>9){
         corner={x,z,until:time+3};
         nextCorner=time+16;
       }
-      if(corner&&time<corner.until&&corner.x===x&&corner.z===z&&Math.abs(side)<6&&ahead>4){
+      if(!cue?.result&&corner&&time<corner.until&&corner.x===x&&corner.z===z&&Math.abs(side)<6&&ahead>4){
         const remaining=Math.round(ahead-2.37-state.braking);
         cue={junction:{x,z},text:"At this speed, you’d stop "+
           (remaining>=0?"before":"past")+" the junction centre"};
@@ -410,7 +400,8 @@
       window.cityPerception.draw($("#mini"),state,scan,grid,reversing?null:current);
       lastScan=time;lastRear=!!reversing;
     }
-    return {cars,walkers,vans,signals,light,field,cue:current};
+    return {cars,walkers,vans,signals,light,field,cue:current,
+      sensorPlanning:sensor&&monitor?{policy,forward,count:tracks.length,coasting:tracks.length-visible.length}:null};
   }
 
   let lastScan=-1,lastRear=false,showField=true,fieldHintUntil=0;
@@ -427,7 +418,7 @@
       if(state.cue?.blind)message="The van blocks the scan. Someone could be behind it.";
       else if(!message&&state.decision==="Slowing for a blind corner")
         message="The car slows before it can see past the van.";
-      else if(!message&&time<fieldHintUntil)message="The car scans all around you. Each ring marks 15 metres.";
+      else if(!message&&time<fieldHintUntil)message="The car scans all around you. The inner ring marks 5 metres.";
     }
     // Describe what is in the selected view instead of narrating
     // a car that may be outside the camera frame.
@@ -453,7 +444,9 @@
     const display=[Math.floor(minutes/60),minutes%60].map(n=>String(n).padStart(2,"0")).join(":");
     const clock=$("#sunClock time");
     if(clock.textContent!==display)clock.textContent=display;
-    const tag=world.render({...state,hour,weather,still:reduced.matches});
+    const rendered={...state,hour,weather,still:reduced.matches};
+    const tag=world.render(rendered);
+    window.cityCameraSample?.(rendered,parked,grid);
     const marker=$("#marker");
     marker.hidden=!tag||state.depthView||state.study?.depth||!!(state.station&&camera==="driver"&&fixedAngle);
     if(!marker.hidden){
@@ -527,7 +520,7 @@
   function setAuto(value){
     city.classList.remove("parked");
     $("#onward").hidden=true;
-    auto=value;yieldingId=null;guidedHold=0;
+    auto=value;yieldingId=yieldingTrack=null;guidedHold=0;
     $("#auto").textContent=auto?"Take wheel":"Drive me";
     $("#auto").setAttribute("aria-pressed",String(auto));
     if(auto){
@@ -570,16 +563,18 @@
     const exit=plan(merge.at(-1),destination);
     if(exit.length<2)return;
     guide=[...merge,...exit.slice(1)];
-    yieldingId=other.id;
+    yieldingTrack=other.id;
+    yieldingId=visibleFleetSources.get(yieldingTrack)??null;
     guidedHold=0;
   }
   function advance(dt){
     decision="";
     if(!guide.length){arrive();return;}
-    if(yieldingId===null&&guidedHold>1.5&&!guide[0].reverse)recoverLane();
-    if(yieldingId!==null&&!guide[0].reverse){
-      const other=bodies.find(a=>!a.walker&&a.id===yieldingId);
-      if(!other||Math.abs((pose.x-other.x)*Math.cos(other.yaw)+(pose.z-other.z)*Math.sin(other.yaw))>3.6)yieldingId=null;
+    if(yieldingTrack===null&&guidedHold>1.5&&!guide[0].reverse)recoverLane();
+    if(yieldingTrack!==null&&!guide[0].reverse){
+      const other=observed.find(a=>a.id===yieldingTrack);
+      if(!other||Math.abs((pose.x-other.x)*Math.cos(other.yaw)+(pose.z-other.z)*Math.sin(other.yaw))>3.6)
+        yieldingId=yieldingTrack=null;
     }
     const goal=guide[0],d=distance(pose,goal);
     if(goal.reverse){
@@ -600,12 +595,19 @@
     const turn=wrap(heading(pose,goal)-pose.yaw);
     const left=length([pose,...guide]);
     // Slow for anything standing in the swept lane ahead, parked or moving.
-    const free=window.cityContact.clearance(pose,forward,1.2,40);
-    const clearance=Math.sqrt(9*Math.max(0,free-1.5));
+    const clearance=braking.clearance(pose,forward,window.cityContact.clearance).limit;
     const speed=Math.min(crossingLimit,22,Math.sqrt(8*left),Math.sqrt(10*d+36),clearance);
     if(speed<pose.speed-.1||speed<.2){
       const reason=speed===crossingLimit?limitReason:speed===clearance?"space ahead":"";
-      if(reason)decision=(pose.speed<.3?"Waiting for ":"Slowing for ")+reason;
+      if(reason){
+        decision=(pose.speed<.3?"Waiting for ":"Slowing for ")+reason;
+        const evidence=speed===crossingLimit?perceptionEvidence:null;
+        if(evidence?.track){
+          const t=evidence.track;
+          decision+=" · "+(t.occluded?"last seen, ±"+t.uncertainty.toFixed(1)+" m":t.kind+" motion")+
+            " · "+evidence.path+" path";
+        }
+      }
     }
     pose.yaw+=clamp(turn,-dt*2.15,dt*2.15);
     if(Math.abs(turn)>1.1){pose.speed=Math.max(0,pose.speed-7*dt);return;}
@@ -753,6 +755,7 @@
   document.querySelectorAll(".close").forEach(b=>b.onclick=()=>b.closest("dialog").close());
   function recover(){
     release();setAuto(false);if(arrived)clearRoute();look=pitch=0;
+    tracker.reset();track=null;
     pose={x:nearest(pose.x),z:nearest(pose.z),yaw:Math.round(pose.yaw/(Math.PI/2))*Math.PI/2,speed:0};
     if(Math.abs(pose.x)===360||Math.abs(pose.z)===360)
       pose.yaw=Math.abs(pose.z)===360?(pose.z>0?0:Math.PI):(pose.x>0?-Math.PI/2:Math.PI/2);
@@ -810,6 +813,7 @@
   }
   const key=e=>({ArrowUp:"w",ArrowDown:"s",ArrowLeft:"a",ArrowRight:"d"})[e.key]||e.key.toLowerCase();
   window.addEventListener("keydown",e=>{
+    if(cameraReview.open)return;
     if(e.target.tagName==="SELECT"){
       if(!/^[wasd]$/i.test(e.key)||study)return;
       e.target.blur();
@@ -887,7 +891,13 @@
     $("#replayScene").textContent=study.motion?"Pause":seconds>0&&seconds<4?"Play":"Replay";
     if(study.proof){
       $("#question").textContent=shift?"Now you can see the other car.":"The truck hides the other car.";
-      $("#explain").textContent="Back at the start. Move the truck to compare the same instant from the same seat.";
+      const comparison=crossingDecision(study);
+      const action=comparison.limit<10?
+        "The planner slows for "+comparison.reason+" (target "+comparison.limit.toFixed(1)+" m/s).":
+        "The planner keeps 10 m/s at this instant.";
+      $("#explain").textContent="Same seat at +0.0 s. "+action+
+        (shift?" With the truck removed from the scan, cross traffic is visible. It stays clear over the next two seconds.":
+          " The truck blocks the scan. What’s behind it is unknown.");
     }
     $("#next").textContent=["Keep going","Play my choice",reveal?"Follow the other car":"Show the hidden car"][layer];
     $("#compare").textContent=[study.depth?"Street view":"Show depth",shift?"Reset truck":"Move truck",study.brake?"Keep speed":"Brake"][layer];
@@ -897,6 +907,23 @@
     recorded.textContent=layer===2?"Guess the real DC car’s next four seconds ↗":"Compare with the recorded DC crossing ↗";
     $("#scrub").hidden=layer!==2||study.proof;
     sceneClock();
+  }
+  function crossingDecision({x,z,shift}){
+    const ego={x,z,yaw:0,speed:10};
+    const truck={x:x+5,z:z-11,yaw:0,halfWidth:1.23,halfLength:4.16,van:true};
+    const local=tracking.createTracker();
+    let seen,tracks;
+    for(let frame=0;frame<=6;frame++){
+      const t=(frame-6)/10;
+      // The replay moves the artwork aside to represent removing the
+      // obstacle from this experiment. All other inputs are held fixed.
+      const traffic={x:x+18-6*t,z:z-40.5,yaw:-Math.PI/2};
+      seen=[...window.cityPerception.scan(ego,shift?[traffic]:[truck,traffic]).seen];
+      tracks=local.update(t,seen.map(tracking.measure));
+    }
+    const visibility=window.cityPerception.plan(ego,seen.map(tracking.measure)
+      .map(m=>({...m,van:m.kind==="van"})));
+    return perceptionPolicy(ego,visibility,tracks);
   }
   function sceneClock(){
     const seconds=study.seconds;
@@ -1121,6 +1148,7 @@
   function frame(now){
     let dt=lastTime?Math.min(.12,(now-lastTime)/1000):0;
     lastTime=now;
+    if(cameraReview.open){requestAnimationFrame(frame);return;}
     if(study){
       crossing(dt);requestAnimationFrame(frame);return;
     }

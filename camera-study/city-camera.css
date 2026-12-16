@@ -1,0 +1,116 @@
+#city #cameraSample {
+  position: absolute;
+  z-index: 2;
+  right: 4%;
+  top: calc(4vh + 110px);
+  margin: 0;
+  width: min(300px, 48vw);
+  color: #edf5f3;
+  background: #071219ed;
+  border: 1px solid #9dbcb75c;
+  border-radius: 8px;
+  overflow: hidden;
+  pointer-events: none;
+}
+#cameraSample figcaption {
+  padding: 6px 9px;
+  font: 600 12px/1.3 system-ui;
+}
+#cameraSample output {
+  display: block;
+  color: #aedbd3;
+  font-weight: 400;
+}
+#cameraSample canvas {
+  display: block;
+  width: 100%;
+  max-height: 26vh;
+  object-fit: contain;
+  background: #000;
+}
+#cameraSample[hidden], #cameraSample canvas[hidden] {
+  display: none;
+}
+#city:not([data-camera="driver"]) #cameraDetections,
+#city #cameraDetections[hidden] {
+  display: none;
+}
+
+.camera-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font: 400 12px/1.3 system-ui;
+}
+.camera-key span::before {
+  display: inline-block;
+  width: .65em;
+  height: .5em;
+  margin-right: .3em;
+  border: 1px solid currentColor;
+  content: "";
+}
+.camera-key span:nth-child(1) { color: #5eead4; }
+.camera-key span:nth-child(2) { color: #ffd479; }
+.camera-key span:nth-child(2)::before { border-style: dashed; }
+.camera-key span:nth-child(3) { color: #ff8f90; }
+.camera-key span:nth-child(4) { color: #c4cdd2; }
+
+#cameraSample #reviewCamera, #cameraSample #reviewBrakeDifference {
+  pointer-events: auto;
+  margin: 3px 4px 5px 8px;
+  padding: 0 9px;
+  min-height: 34px;
+  font-size: 12px;
+}
+#cameraSample #reviewCamera:disabled { opacity: .55; }
+
+#cameraReview {
+  width: min(740px, 94vw);
+  max-height: 92svh;
+  padding: 16px;
+  color: var(--paper);
+  background: #08161c;
+  border: 1px solid #9dbcb75c;
+  border-radius: 12px;
+  touch-action: auto;
+}
+#cameraReview::backdrop { background: #040a10c9; }
+#cameraReview h2 {
+  font: 650 clamp(18px, 4vw, 28px)/1.15 system-ui;
+  letter-spacing: -.02em;
+  margin: 0 0 10px;
+}
+#cameraReview canvas {
+  display: block;
+  width: 100%;
+  max-height: min(47svh, 420px);
+  object-fit: contain;
+  background: #000;
+}
+#cameraReviewResult { display: block; margin: 8px 0 2px; }
+#cameraReview .camera-key { margin-bottom: 8px; }
+#cameraReview button { min-height: 36px; padding: 0 11px; font-size: 13px; }
+#cameraReview .replay-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#cameraReview .replay-controls label { display: flex; align-items: center; flex: 1; gap: 8px; min-width: 145px; }
+#cameraReviewTime { width: 100%; accent-color: #7aa7ff; }
+#cameraReviewOffset { font-variant-numeric: tabular-nums; }
+#cameraReview fieldset { margin: 10px 0 0; padding: 7px; border: 1px solid #9dbcb75c; }
+#cameraReview p { margin: 8px 0 0; font-size: 12px; color: #aedbd3; }
+.camera-weather-renderer { position: absolute; left: -4000px; top: 0; border: 0; pointer-events: none; }
+
+.camera-brake:empty { display: none; }
+.camera-brake {
+  font: 12px/1.4 system-ui;
+  padding: 6px 8px;
+  color: #e1eeea;
+  border-top: 1px solid #9dbcb743;
+}
+.camera-brake .camera-brake-title { color: #aedbd3; }
+.camera-brake strong {
+  padding-right: 3px;
+  font: 650 12px/1.4 system-ui;
+  letter-spacing: 0;
+  text-shadow: none;
+}
+.camera-brake .brake-requested { color: #ffd479; }

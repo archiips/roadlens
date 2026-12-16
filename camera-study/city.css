@@ -400,3 +400,21 @@ header strong svg{stroke-width:1.7}
  #angles{top:auto;bottom:19vh}
  #city[data-camera=driver] #insight{bottom:9vh}
 }
+
+/* Short landscape windows need separate lanes for guidance and controls. */
+@media(max-width:850px) and (max-height:600px) and (min-width:590px){
+ #city:not(.intro):not(.studying) #guide{top:110px;left:4%}
+ #city #guide #direction{font-size:19px}
+ #city #guide button{min-height:34px}
+ #city #lessons{bottom:calc(4vh + 75px);right:4%;gap:0 9px}
+ #city #lessons button{font-size:11px;min-height:33px}
+ #city #gauge{bottom:calc(4vh + 76px);left:4%;right:auto;text-align:left}
+ #city #speed{font-size:28px}
+ #city #radar{display:none}
+ #city #angles{top:114px;bottom:auto;left:auto;right:4%;transform:none}
+ #city #angles button{padding:0 9px}
+ #city #insight,#city[data-camera=surround] #insight,#city:has(#angles:not([hidden])) #insight{
+   bottom:5vh;max-width:calc(92% - 405px);padding:4px;font-size:12px}
+ #city #notice{bottom:22%;font-size:12px}
+ #city #pedals button{width:52px;height:48px}
+}

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>RoadLens weather comparison renderer</title>
+<style>
+  body { margin: 0; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+<canvas id="weatherFrame"></canvas>
+<script src="city-world.js"></script>
+<script src="city-perception.js"></script>
+<script src="city-camera-truth.js"></script>
+<script>
+"use strict";
+const frame = document.querySelector("#weatherFrame");
+const view = cityCameraTruth.observe(frame);
+let world;
+const copy = document.createElement("canvas");
+const pixels = copy.getContext("2d", {willReadFrequently:true});
+
+window.renderCameraWeather = (scene, parked, width, height) => {
+  frame.style.width=width+"px";
+  frame.style.height=height+"px";
+  world ||= createCityWorld(frame);
+  copy.width = width;
+  copy.height = height;
+  // Reset the driver camera's smoothing regardless of the order of seeks.
+  // Each following driver render shares the recorded pose and scene time.
+  world.render({...scene, camera:"chase", weather:"clear"});
+  world.render({...scene, weather:"clear"});
+  const camera = view();
+  if (!camera) throw Error("Camera projection unavailable");
+  const reference = cityCameraTruth.snapshot(camera, scene, parked, width, height, cityPerception.scan);
+  const matrix = Array.from(camera.matrix);
+  return Object.fromEntries(["clear","rain","fog"].map(weather=>{
+    world.render({...scene,weather});
+    if (!view().matrix.every((value,i)=>Math.abs(value-matrix[i])<1e-5))
+      throw Error("Camera moved during comparison");
+    pixels.drawImage(frame,0,0,width,height);
+    return [weather,{image:pixels.getImageData(0,0,width,height),reference}];
+  }));
+};
+</script>
+</html>
