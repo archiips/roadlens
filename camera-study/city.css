@@ -420,8 +420,8 @@ header strong svg{stroke-width:1.7}
 }
 
 /* v1 type system. One family, Overpass (after Highway Gothic, the road-sign
-   lettering): signage reads the road, so the interface does too. Location and
-   chapter labels are small street-name plates; everything else stays quiet. */
+   lettering): signage reads the road, so the interface does too.
+   Labels stay plain and quiet; the headline carries the weight. */
 @font-face{font-family:Overpass;src:url(fonts/overpass.woff2) format("woff2");font-weight:100 900;font-display:swap}
 :root{--ui:Overpass,system-ui,-apple-system,sans-serif;--sensor:#7aa7ff;--gold:#7aa7ff;--blue:#2456d6;--blue-hi:#3a6ef0;--amber:#ffb547;--paper:#f3f5f7;--asphalt:#0b1116;--glass:#0b1116d6;--plate:#1f4fbf}
 body,button,a,select,input,#weather,#sunClock,#insight,#marker span,#city .tools button,#angles button,#city #lessons button{font-family:var(--ui)}
@@ -431,11 +431,11 @@ body,button,a,select,input,#weather,#sunClock,#insight,#marker span,#city .tools
 #city #welcome p,#city #study p{font-weight:420;line-height:1.5;letter-spacing:0}
 header strong{font-family:var(--ui);font-weight:800;letter-spacing:-.03em}
 #city #guide #direction{font-family:var(--ui);font-weight:760;letter-spacing:-.02em}
-/* Street-name plates: blue field, inset white rule, sentence case. */
-#city #welcome small,#city #chapter,#city #guide #destination{display:inline-block;white-space:pre-wrap;font:650 12.5px/1 var(--ui);letter-spacing:.01em;text-transform:none;
-  color:#fff;background:var(--plate);padding:6px 9px 5px;border-radius:4px;box-shadow:inset 0 0 0 1.5px #ffffffd0,0 2px 10px #0006;text-shadow:none}
-#city #welcome small i{background:#fff;width:3px;height:3px;margin:0 7px}
-.parked #guide #destination{background:#9a5b06!important}
+/* Location and chapter labels: plain, quiet text above the headline. */
+#city #welcome small,#city #chapter,#city #guide #destination{display:block;white-space:pre-wrap;font:600 14px/1.3 var(--ui);letter-spacing:0;text-transform:none;
+  color:#b9cdf5;background:none;padding:0;border-radius:0;box-shadow:none;text-shadow:0 1px 8px #000a}
+#city #welcome small i{background:currentColor;width:3px;height:3px;margin:0 8px;opacity:.7}
+.parked #guide #destination{color:#ffce89}
 /* Small readouts: sentence case, tabular figures, no monospace. */
 #hint,#street,#gauge,#radar span{font-family:var(--ui)!important;text-transform:none;letter-spacing:.01em}
 #street{font-size:12px;font-weight:600;color:#cfe0ff}
@@ -457,7 +457,7 @@ dialog small{font:650 12.5px var(--ui);letter-spacing:.01em;text-transform:none;
 #insight{font-weight:520}
 @media(max-width:720px){
  #city #welcome h1{font-size:clamp(38px,10.5vw,58px)}
- #city #welcome small,#city #chapter,#city #guide #destination{font-size:11.5px;padding:5px 8px 4px}
+ #city #welcome small,#city #chapter,#city #guide #destination{font-size:12.5px}
 }
 @media(max-height:520px){#city #welcome h1,#city #study h2{font-size:30px}}
 .no-recording a[href^="scene/"]{display:none!important}
